@@ -1,0 +1,12 @@
+{
+  "name": "sia-college-student-progression",
+  "version": "1.0.0",
+  "description": "The S.I.A. College of Higher Education (Autonomous) - Holistic Student Progression & Institutional Analytics Portal",
+  "scripts": {
+    "build": "cd client && npm run build",
+    "start": "node server/index.js",
+    "test": "cd server && node --test test.js"
+  },
+  "keywords": ["IQAC", "Student Progression", "SIA College", "Higher Education Analytics"],
+  "license": "ISC"
+}

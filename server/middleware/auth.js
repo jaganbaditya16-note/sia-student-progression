@@ -13,6 +13,7 @@ const ALL_ROLES = [
   'Data Entry Operator',
   'Student',
   'Developer',
+  'Activity Coordinator',
 ];
 
 function isDepartmentScopedRole(role) {

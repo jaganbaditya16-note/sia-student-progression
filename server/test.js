@@ -376,3 +376,74 @@ test('19. Strict Department Hierarchy (HOD/Mentor Isolation) & Student CV Genera
   assert.ok(cvRes.data.skills.length >= 1);
   assert.ok(cvRes.data.projects.length >= 1);
 });
+
+test('20. Multi-level Document Verification (Teacher->HOD->Principal & MU Coordinators)', async () => {
+  const stLogin = await req('POST', '/api/auth/login', { username: 'student', password: 'Sia@2026' }, null);
+  const stToken = stLogin.data.token;
+  const mentorLogin = await req('POST', '/api/auth/login', { username: 'mentor_it', password: 'Sia@2026' }, null);
+  const mentorToken = mentorLogin.data.token;
+  const prinLogin = await req('POST', '/api/auth/login', { username: 'principal', password: 'Sia@2026' }, null);
+  const prinToken = prinLogin.data.token;
+  const nssLogin = await req('POST', '/api/auth/login', { username: 'nss_po', password: 'Sia@2026' }, null);
+  const nssToken = nssLogin.data.token;
+  const dlleLogin = await req('POST', '/api/auth/login', { username: 'dlle_coord', password: 'Sia@2026' }, null);
+  const dlleToken = dlleLogin.data.token;
+
+  // A) General Document: Student -> Teacher -> HOD -> Principal
+  const fd1 = new FormData();
+  fd1.append('title', 'IT Internship Letter');
+  fd1.append('doc_category', 'General');
+  fd1.append('dimension_code', 'F');
+  fd1.append('academic_year', '2026-27');
+  fd1.append('file', new Blob(['GEN'], { type: 'application/pdf' }), 'intern.pdf');
+  const up1 = await req('POST', '/api/evidence', fd1, stToken, true);
+  assert.equal(up1.status, 201);
+  assert.equal(up1.data.verification_status, 'Pending Teacher');
+  assert.equal(up1.data.is_public_approved, 0);
+
+  // Principal cannot skip Teacher stage
+  const skip = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, prinToken);
+  assert.equal(skip.status, 403);
+
+  // Teacher verifies -> Pending HOD
+  const v1 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, mentorToken);
+  assert.equal(v1.status, 200);
+  assert.equal(v1.data.verification_status, 'Pending HOD');
+
+  // HOD verifies -> Pending Principal
+  const v2 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, hodItToken);
+  assert.equal(v2.status, 200);
+  assert.equal(v2.data.verification_status, 'Pending Principal');
+
+  // Principal approves -> Approved & Published
+  const v3 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, prinToken);
+  assert.equal(v3.status, 200);
+  assert.equal(v3.data.verification_status, 'Approved');
+  assert.equal(v3.data.is_public_approved, 1);
+
+  // B) NSS Certificate: Student -> NSS PO -> Principal
+  const fd2 = new FormData();
+  fd2.append('title', 'MU NSS 7-Day Camp Certificate');
+  fd2.append('doc_category', 'NSS');
+  fd2.append('dimension_code', 'D');
+  fd2.append('academic_year', '2026-27');
+  fd2.append('file', new Blob(['NSS'], { type: 'application/pdf' }), 'nss_camp.pdf');
+  const up2 = await req('POST', '/api/evidence', fd2, stToken, true);
+  assert.equal(up2.status, 201);
+  assert.equal(up2.data.verification_status, 'Pending Coordinator');
+
+  // DLLE coordinator cannot verify NSS certificate
+  const wrongCoord = await req('POST', `/api/evidence/${up2.data.id}/verify`, { action: 'approve' }, dlleToken);
+  assert.equal(wrongCoord.status, 403);
+
+  // NSS PO verifies -> Pending Principal
+  const nssVer = await req('POST', `/api/evidence/${up2.data.id}/verify`, { action: 'approve' }, nssToken);
+  assert.equal(nssVer.status, 200);
+  assert.equal(nssVer.data.verification_status, 'Pending Principal');
+
+  // Principal approves -> Approved
+  const nssPrin = await req('POST', `/api/evidence/${up2.data.id}/verify`, { action: 'approve' }, prinToken);
+  assert.equal(nssPrin.status, 200);
+  assert.equal(nssPrin.data.verification_status, 'Approved');
+  assert.equal(nssPrin.data.is_public_approved, 1);
+});

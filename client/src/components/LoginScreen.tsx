@@ -175,6 +175,27 @@ export const LoginScreen: React.FC<Props> = ({ onLogin }) => {
                 </button>
               ))}
             </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase text-slate-400 mr-1">MU Coordinators:</span>
+              {[
+                { u: 'nss_po', label: 'NSS PO' },
+                { u: 'dlle_coord', label: 'DLLE' },
+                { u: 'cultural_coord', label: 'Cultural' },
+                { u: 'sports_coord', label: 'Sports' },
+                { u: 'prog_coord', label: 'Programme Coord' },
+              ].map(c => (
+                <button
+                  key={c.u}
+                  type="button"
+                  onClick={() => { setUsername(c.u); setPassword('Sia@2026'); }}
+                  className={`text-[11px] px-2 py-0.5 rounded border cursor-pointer ${
+                    username === c.u ? 'bg-[#c9a227] text-[#0f2744] border-[#c9a227] font-semibold' : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
             {QUICK_ROLES.find(r => r.username === username) && (
               <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
                 <div><strong>Username:</strong> <code>{username}</code> • <strong>Password:</strong> <code>Sia@2026</code></div>

@@ -215,7 +215,7 @@ export function App() {
             activeNav === 'graduate-outcomes') && (
             <DimensionModulesView mode={activeNav} meta={meta} />
           )}
-          {activeNav === 'evidence' && <EvidenceRepositoryView meta={meta} />}
+          {activeNav === 'evidence' && <EvidenceRepositoryView meta={meta} user={user} />}
           {activeNav === 'iqac-reports' && <IqacReportsView meta={meta} />}
           {activeNav === 'interventions' && <InterventionMentoringView />}
           {activeNav === 'import-export' && <ImportExportView />}

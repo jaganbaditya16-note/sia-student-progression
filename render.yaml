@@ -1,0 +1,15 @@
+﻿services:
+  - type: web
+    name: sia-student-progression
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm install --prefix server && npm install --prefix client && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.19.0
+      - key: SIA_JWT_SECRET
+        generateValue: true

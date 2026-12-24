@@ -35,9 +35,9 @@ function buildReportData(reportId, filters) {
   const analytics = computeAggregateAnalytics(filters);
   const meta = REPORT_CATALOG.find(r => r.id === reportId) || REPORT_CATALOG[14];
 
-  const evidenceCount = db.prepare('SELECT COUNT(*) as c FROM evidence_files').get().c;
+  const evidenceCount = db.prepare('SELECT COUNT(*) as c FROM evidence_files WHERE is_public_approved = 1').get().c;
   const dimEvidenceCount = meta.dimension !== 'ALL'
-    ? db.prepare('SELECT COUNT(*) as c FROM evidence_files WHERE dimension_code = ?').get(meta.dimension).c
+    ? db.prepare('SELECT COUNT(*) as c FROM evidence_files WHERE dimension_code = ? AND is_public_approved = 1').get(meta.dimension).c
     : evidenceCount;
 
   let dimStat = null;

@@ -7,6 +7,7 @@ export interface User {
   department_id: number | null;
   department_name?: string | null;
   student_id?: number | null;
+  coordinator_scope?: string | null;
 }
 
 export interface Department {

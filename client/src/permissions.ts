@@ -116,6 +116,15 @@ export const ROLE_POLICIES: Record<string, RolePolicy> = {
     canSee: 'Live SQLite table counts, Node runtime diagnostics, strict 16-step JSON reports & audit logs.',
     canChange: 'System configuration, weights, schema-level backups/restores & demo dataset seeding.',
   },
+  'Activity Coordinator': {
+    role: 'Activity Coordinator',
+    label: 'MU Activity Coordinator (NSS/DLLE/Cultural/Sports)',
+    username: 'nss_po',
+    dashboardTitle: 'University Activity & Certificate Verification Console',
+    allowedNav: ['dashboard', 'cocurricular', 'evidence'],
+    canSee: 'Co-curricular records and student certificates matching assigned coordinator unit (NSS/DLLE/Cultural/Sports/Programme).',
+    canChange: 'Verify & authorize student certificates in their unit before Principal final approval.',
+  },
 };
 
 export function getRolePolicy(role: string): RolePolicy {

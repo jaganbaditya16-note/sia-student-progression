@@ -97,6 +97,7 @@ app.post('/api/auth/login', (req, res) => {
     department_id: user.department_id,
     department_name: user.department_name,
     student_id: user.student_id || null,
+    coordinator_scope: user.coordinator_scope || null,
   };
   const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '24h' });
   logAudit({ user_id: user.id, username: user.username, role: user.role, action: 'LOGIN', entity_type: 'user', entity_id: user.id });
@@ -369,7 +370,7 @@ app.get('/api/students/:id/profile', requireAuth, (req, res) => {
   const activities = db.prepare('SELECT * FROM cocurricular_activities WHERE student_id = ? ORDER BY activity_date DESC').all(id);
   const research = db.prepare('SELECT * FROM research_projects WHERE student_id = ? ORDER BY academic_year DESC').all(id);
   const career = db.prepare('SELECT * FROM career_outcomes WHERE student_id = ? ORDER BY academic_year DESC').all(id);
-  const evidence = db.prepare('SELECT * FROM evidence_files WHERE student_id = ? ORDER BY uploaded_at DESC').all(id);
+  const evidence = db.prepare('SELECT * FROM evidence_files WHERE student_id = ? AND is_public_approved = 1 ORDER BY uploaded_at DESC').all(id);
   const interventions = db.prepare('SELECT * FROM interventions WHERE student_id = ? ORDER BY intervention_date DESC').all(id);
 
   res.json({
@@ -826,13 +827,19 @@ app.post('/api/career', requireAuth, (req, res) => {
 });
 
 // ==================== EVIDENCE REPOSITORY ====================
+// ==================== EVIDENCE REPOSITORY & MULTI-LEVEL VERIFICATION ====================
+const VALID_DOC_CATEGORIES = ['General', 'NSS', 'DLLE', 'Cultural', 'Sports', 'Programme'];
+
 app.get('/api/evidence', requireAuth, (req, res) => {
-  const { dimension_code, student_id, academic_year } = req.query;
+  const { dimension_code, student_id, academic_year, verification_status, approved_only } = req.query;
   const where = [];
   const params = [];
   if (req.user.role === 'Student') {
     where.push('ef.student_id = ?');
     params.push(req.user.student_id || -1);
+  } else if (req.user.role === 'Activity Coordinator') {
+    where.push('ef.coordinator_scope = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
   } else if (isDepartmentScopedRole(req.user.role) && req.user.department_id) {
     where.push('s.department_id = ?');
     params.push(req.user.department_id);
@@ -840,9 +847,11 @@ app.get('/api/evidence', requireAuth, (req, res) => {
   if (dimension_code) { where.push('ef.dimension_code = ?'); params.push(dimension_code); }
   if (student_id) { where.push('ef.student_id = ?'); params.push(Number(student_id)); }
   if (academic_year) { where.push('ef.academic_year = ?'); params.push(academic_year); }
+  if (verification_status) { where.push('ef.verification_status = ?'); params.push(verification_status); }
+  if (approved_only === 'true') { where.push('ef.is_public_approved = 1'); }
 
   const rows = db.prepare(`
-    SELECT ef.*, s.student_code, s.full_name, p.code as programme_code
+    SELECT ef.*, s.student_code, s.full_name, s.department_id as student_department_id, p.code as programme_code
     FROM evidence_files ef
     LEFT JOIN students s ON ef.student_id = s.id
     LEFT JOIN programmes p ON s.programme_id = p.id
@@ -853,16 +862,38 @@ app.get('/api/evidence', requireAuth, (req, res) => {
 });
 
 app.post('/api/evidence', requireAuth, upload.single('file'), (req, res) => {
-  const { title, student_id, dimension_code, parameter_id, academic_year, description } = req.body || {};
+  const { title, student_id, dimension_code, parameter_id, academic_year, description, doc_category = 'General' } = req.body || {};
   if (!title || !academic_year || !req.file) {
     return res.status(400).json({ error: 'title, academic_year, and file are required' });
   }
+  const category = VALID_DOC_CATEGORIES.includes(doc_category) ? doc_category : 'General';
+  const effectiveStudentId = req.user.role === 'Student'
+    ? req.user.student_id
+    : (student_id ? Number(student_id) : null);
+
+  if (effectiveStudentId && !canAccessStudent(req.user, effectiveStudentId)) {
+    return res.status(403).json({ error: 'Access denied: cannot upload evidence for this student' });
+  }
+
+  let initialStatus = 'Approved';
+  let isPublicApproved = 1;
+  let coordScope = category === 'General' ? null : category;
+
+  if (req.user.role === 'Student') {
+    isPublicApproved = 0;
+    initialStatus = category === 'General' ? 'Pending Teacher' : 'Pending Coordinator';
+  }
+
   const r = db.prepare(`
-    INSERT INTO evidence_files (title, student_id, dimension_code, parameter_id, academic_year, uploaded_by, uploaded_by_name, description, file_name, stored_path, mime_type, file_size, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    INSERT INTO evidence_files (
+      title, student_id, dimension_code, parameter_id, academic_year,
+      uploaded_by, uploaded_by_name, description, file_name, stored_path, mime_type, file_size,
+      doc_category, coordinator_scope, verification_status, is_public_approved, is_demo
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
   `).run(
     title,
-    student_id ? Number(student_id) : null,
+    effectiveStudentId,
     dimension_code || null,
     parameter_id ? Number(parameter_id) : null,
     academic_year,
@@ -872,10 +903,94 @@ app.post('/api/evidence', requireAuth, upload.single('file'), (req, res) => {
     req.file.originalname,
     req.file.filename,
     req.file.mimetype,
-    req.file.size
+    req.file.size,
+    category,
+    coordScope,
+    initialStatus,
+    isPublicApproved
   );
-  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'UPLOAD_EVIDENCE', entity_type: 'evidence_files', entity_id: r.lastInsertRowid, details: { title, file_name: req.file.originalname } });
-  res.status(201).json({ id: Number(r.lastInsertRowid), file_name: req.file.originalname });
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'UPLOAD_EVIDENCE', entity_type: 'evidence_files', entity_id: r.lastInsertRowid, details: { title, category, initialStatus, file_name: req.file.originalname } });
+  res.status(201).json({
+    id: Number(r.lastInsertRowid),
+    file_name: req.file.originalname,
+    doc_category: category,
+    verification_status: initialStatus,
+    is_public_approved: isPublicApproved,
+  });
+});
+
+app.post('/api/evidence/:id/verify', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const { action = 'approve', rejection_reason = '' } = req.body || {};
+  const ev = db.prepare(`
+    SELECT ef.*, s.department_id as student_department_id
+    FROM evidence_files ef
+    LEFT JOIN students s ON ef.student_id = s.id
+    WHERE ef.id = ?
+  `).get(id);
+
+  if (!ev) return res.status(404).json({ error: 'Evidence record not found' });
+  if (ev.verification_status === 'Approved' || ev.verification_status === 'Rejected') {
+    return res.status(400).json({ error: `Document is already ${ev.verification_status}` });
+  }
+
+  const role = req.user.role;
+  const now = new Date().toISOString();
+  const isAdmin = role === 'Administrator';
+  const sameDept = !ev.student_department_id || Number(ev.student_department_id) === Number(req.user.department_id);
+
+  // Check authorization for current stage
+  let allowed = false;
+  let nextStatus = ev.verification_status;
+  let updateSql = '';
+  let updateParams = [];
+
+  if (ev.verification_status === 'Pending Teacher') {
+    allowed = isAdmin || ((role === 'Faculty / Mentor' || role === 'HOD / Department Coordinator') && sameDept);
+    if (allowed && action === 'approve') {
+      nextStatus = 'Pending HOD';
+      updateSql = 'UPDATE evidence_files SET verification_status = ?, teacher_verified_by = ?, teacher_verified_at = ? WHERE id = ?';
+      updateParams = [nextStatus, req.user.full_name, now, id];
+    }
+  } else if (ev.verification_status === 'Pending Coordinator') {
+    const scopeMatch = role === 'Activity Coordinator' && req.user.coordinator_scope === ev.coordinator_scope;
+    const progHodMatch = ev.coordinator_scope === 'Programme' && role === 'HOD / Department Coordinator' && sameDept;
+    allowed = isAdmin || scopeMatch || progHodMatch;
+    if (allowed && action === 'approve') {
+      nextStatus = 'Pending Principal';
+      updateSql = 'UPDATE evidence_files SET verification_status = ?, coordinator_verified_by = ?, coordinator_verified_at = ? WHERE id = ?';
+      updateParams = [nextStatus, req.user.full_name, now, id];
+    }
+  } else if (ev.verification_status === 'Pending HOD') {
+    allowed = isAdmin || (role === 'HOD / Department Coordinator' && sameDept);
+    if (allowed && action === 'approve') {
+      nextStatus = 'Pending Principal';
+      updateSql = 'UPDATE evidence_files SET verification_status = ?, hod_verified_by = ?, hod_verified_at = ? WHERE id = ?';
+      updateParams = [nextStatus, req.user.full_name, now, id];
+    }
+  } else if (ev.verification_status === 'Pending Principal') {
+    allowed = isAdmin || role === 'Principal';
+    if (allowed && action === 'approve') {
+      nextStatus = 'Approved';
+      updateSql = 'UPDATE evidence_files SET verification_status = ?, principal_approved_by = ?, principal_approved_at = ?, is_public_approved = 1 WHERE id = ?';
+      updateParams = [nextStatus, req.user.full_name, now, id];
+    }
+  }
+
+  if (!allowed) {
+    return res.status(403).json({ error: `Role ${role} is not authorized to verify at stage: ${ev.verification_status}` });
+  }
+
+  if (action === 'reject') {
+    nextStatus = 'Rejected';
+    db.prepare('UPDATE evidence_files SET verification_status = ?, rejection_reason = ?, is_public_approved = 0 WHERE id = ?')
+      .run('Rejected', rejection_reason || 'Returned by verifier', id);
+  } else {
+    db.prepare(updateSql).run(...updateParams);
+  }
+
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: `EVIDENCE_${action.toUpperCase()}`, entity_type: 'evidence_files', entity_id: id, details: { from: ev.verification_status, to: nextStatus } });
+  res.json({ ok: true, id, verification_status: nextStatus, is_public_approved: nextStatus === 'Approved' ? 1 : 0 });
 });
 
 app.get('/api/evidence/:id/download', requireAuth, (req, res) => {

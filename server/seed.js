@@ -39,15 +39,21 @@ function ensureRoleUsers() {
     { username: 'mentor_ds', full_name: 'Prof. S. Menon (DS Mentor)', email: 'mentor.ds@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['DS'] || null },
     { username: 'mentor_com', full_name: 'Prof. N. Kulkarni (Commerce Mentor)', email: 'mentor.com@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['COM'] || null },
     { username: 'mentor_bms', full_name: 'Prof. K. Sawant (BMS Mentor)', email: 'mentor.bms@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['BMS'] || null },
-    { username: 'mentor_jc', full_name: 'Prof. P. More (Junior College Mentor)', email: 'mentor.jc@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['JC'] || null },
+    { username: 'mentor_jc', full_name: 'Prof. P. More (Junior College Mentor)', email: 'mentor.jc@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['JC'] || null, scope: null },
+    // University of Mumbai College-Level Activity & Programme Coordinators
+    { username: 'nss_po', full_name: 'Prof. A. Sawant (NSS Programme Officer)', email: 'nss@siacollege.edu.in', role: 'Activity Coordinator', dept: null, scope: 'NSS' },
+    { username: 'dlle_coord', full_name: 'Prof. M. Kamble (DLLE Extension Convenor)', email: 'dlle@siacollege.edu.in', role: 'Activity Coordinator', dept: null, scope: 'DLLE' },
+    { username: 'cultural_coord', full_name: 'Prof. S. Deshpande (Cultural Coordinator)', email: 'cultural@siacollege.edu.in', role: 'Activity Coordinator', dept: null, scope: 'Cultural' },
+    { username: 'sports_coord', full_name: 'Prof. R. Jadhav (Sports Director)', email: 'sports@siacollege.edu.in', role: 'Activity Coordinator', dept: null, scope: 'Sports' },
+    { username: 'prog_coord', full_name: 'Dr. N. Iyer (Programme Coordinator)', email: 'progcoord@siacollege.edu.in', role: 'Activity Coordinator', dept: null, scope: 'Programme' },
   ];
   for (const u of requiredUsers) {
     const exists = db.prepare('SELECT id FROM users WHERE username = ?').get(u.username);
-    if (!exists && (u.dept !== null || u.role === 'Developer')) {
+    if (!exists && (u.dept !== null || u.role === 'Developer' || u.role === 'Activity Coordinator')) {
       db.prepare(`
-        INSERT INTO users (username, full_name, email, password_hash, role, department_id)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `).run(u.username, u.full_name, u.email, passHash, u.role, u.dept);
+        INSERT INTO users (username, full_name, email, password_hash, role, department_id, coordinator_scope)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(u.username, u.full_name, u.email, passHash, u.role, u.dept, u.scope || null);
     }
   }
 

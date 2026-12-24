@@ -51,10 +51,12 @@ function initSchema() {
         'Faculty / Mentor',
         'Data Entry Operator',
         'Student',
-        'Developer'
+        'Developer',
+        'Activity Coordinator'
       )),
       department_id INTEGER REFERENCES departments(id),
       student_id INTEGER REFERENCES students(id),
+      coordinator_scope TEXT,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT DEFAULT (datetime('now'))
     );
@@ -408,9 +410,10 @@ function initSchema() {
     }
   }
 
-  // Safe migration for users table to support Student & Developer roles + student_id
+  // Safe migration for users table to support Student, Developer & Activity Coordinator roles
   const usersTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").get()?.sql || '';
-  if (usersTableSql && !usersTableSql.includes("'Student'")) {
+  if (usersTableSql && !usersTableSql.includes("'Activity Coordinator'")) {
+    const hasStudentCol = usersTableSql.includes('student_id');
     db.exec('PRAGMA foreign_keys = OFF;');
     db.exec(`
       CREATE TABLE users_new (
@@ -428,19 +431,44 @@ function initSchema() {
           'Faculty / Mentor',
           'Data Entry Operator',
           'Student',
-          'Developer'
+          'Developer',
+          'Activity Coordinator'
         )),
         department_id INTEGER REFERENCES departments(id),
         student_id INTEGER REFERENCES students(id),
+        coordinator_scope TEXT,
         is_active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT DEFAULT (datetime('now'))
       );
-      INSERT INTO users_new (id, username, full_name, email, password_hash, role, department_id, is_active, created_at)
-      SELECT id, username, full_name, email, password_hash, role, department_id, is_active, created_at FROM users;
+      INSERT INTO users_new (id, username, full_name, email, password_hash, role, department_id, ${hasStudentCol ? 'student_id,' : ''} is_active, created_at)
+      SELECT id, username, full_name, email, password_hash, role, department_id, ${hasStudentCol ? 'student_id,' : ''} is_active, created_at FROM users;
       DROP TABLE users;
       ALTER TABLE users_new RENAME TO users;
     `);
     db.exec('PRAGMA foreign_keys = ON;');
+  }
+
+  // Safe migration for evidence_files multi-level verification columns
+  const evCols = db.prepare('PRAGMA table_info(evidence_files)').all().map(c => c.name);
+  const addEvCols = [
+    ['doc_category', "TEXT NOT NULL DEFAULT 'General'"],
+    ['coordinator_scope', 'TEXT'],
+    ['verification_status', "TEXT NOT NULL DEFAULT 'Approved'"],
+    ['teacher_verified_by', 'TEXT'],
+    ['teacher_verified_at', 'TEXT'],
+    ['coordinator_verified_by', 'TEXT'],
+    ['coordinator_verified_at', 'TEXT'],
+    ['hod_verified_by', 'TEXT'],
+    ['hod_verified_at', 'TEXT'],
+    ['principal_approved_by', 'TEXT'],
+    ['principal_approved_at', 'TEXT'],
+    ['rejection_reason', 'TEXT'],
+    ['is_public_approved', 'INTEGER NOT NULL DEFAULT 1'],
+  ];
+  for (const [col, def] of addEvCols) {
+    if (!evCols.includes(col)) {
+      db.exec(`ALTER TABLE evidence_files ADD COLUMN ${col} ${def};`);
+    }
   }
 }
 

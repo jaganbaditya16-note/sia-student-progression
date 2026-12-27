@@ -249,6 +249,9 @@ app.get('/api/students', requireAuth, (req, res) => {
   if (req.user.role === 'Student') {
     where.push('s.id = ?');
     params.push(req.user.student_id || -1);
+  } else if (req.user.role === 'Activity Coordinator') {
+    where.push('s.cc_component = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
   }
   if (deptId) { where.push('s.department_id = ?'); params.push(deptId); }
   if (programme_id) { where.push('s.programme_id = ?'); params.push(Number(programme_id)); }
@@ -625,6 +628,9 @@ app.get('/api/progression', requireAuth, (req, res) => {
   if (req.user.role === 'Student') {
     where.push('s.id = ?');
     params.push(req.user.student_id || -1);
+  } else if (req.user.role === 'Activity Coordinator') {
+    where.push('s.cc_component = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
   }
   if (deptId) { where.push('s.department_id = ?'); params.push(deptId); }
   if (student_id) { where.push('ap.student_id = ?'); params.push(Number(student_id)); }
@@ -801,18 +807,62 @@ app.delete('/api/assessments/:id', requireAuth, requireRole('HOD / Department Co
   res.json({ ok: true });
 });
 
-// ==================== CO-CURRICULAR (DIM D) ====================
+// ==================== CO-CURRICULAR (DIM D) & CC RISK TRACKING ====================
+app.get('/api/cocurricular/cc-status', requireAuth, (req, res) => {
+  const where = ["s.status = 'Active'"];
+  const params = [];
+  if (req.user.role === 'Student') {
+    where.push('s.id = ?');
+    params.push(req.user.student_id || -1);
+  } else if (req.user.role === 'Activity Coordinator') {
+    where.push('s.cc_component = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
+  } else if (isDepartmentScopedRole(req.user.role) && req.user.department_id) {
+    where.push('s.department_id = ?');
+    params.push(req.user.department_id);
+  }
+
+  const rows = db.prepare(`
+    SELECT s.id as student_id, s.student_code, s.full_name, p.code as programme_code,
+           d.name as department_name, s.current_year,
+           COALESCE(s.cc_component, 'Unassigned') as cc_component,
+           COALESCE(s.cc_required_activities, 3) as required_activities,
+           (SELECT COUNT(*) FROM cocurricular_activities ca WHERE ca.student_id = s.id) as completed_activities
+    FROM students s
+    JOIN programmes p ON s.programme_id = p.id
+    JOIN departments d ON s.department_id = d.id
+    WHERE ${where.join(' AND ')}
+    ORDER BY completed_activities ASC, s.student_code ASC
+  `).all(...params);
+
+  res.json(rows.map(r => ({
+    ...r,
+    at_risk: r.completed_activities < r.required_activities,
+    shortfall: Math.max(0, r.required_activities - r.completed_activities),
+  })));
+});
+
 app.get('/api/cocurricular', requireAuth, (req, res) => {
   const deptId = getEffectiveDeptFilter(req, req.query.department_id);
-  const where = deptId ? 'WHERE s.department_id = ?' : '';
+  const where = [];
+  const params = [];
+  if (req.user.role === 'Activity Coordinator') {
+    where.push('s.cc_component = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
+  } else if (deptId) {
+    where.push('s.department_id = ?');
+    params.push(deptId);
+  }
   const rows = db.prepare(`
-    SELECT ca.*, s.student_code, s.full_name, p.code as programme_code
+    SELECT ca.*, s.student_code, s.full_name, s.cc_component, p.code as programme_code
     FROM cocurricular_activities ca
     JOIN students s ON ca.student_id = s.id
     JOIN programmes p ON s.programme_id = p.id
-    ${where}
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY ca.activity_date DESC
-  `).all(...(deptId ? [deptId] : []));
+  `).all(...params);
+  res.json(rows);
+});
   res.json(rows);
 });
 

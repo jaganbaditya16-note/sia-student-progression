@@ -76,6 +76,9 @@ export const RoleDashboards: React.FC<Props> = ({ user, meta, onNavigate }) => {
       : null;
     const latestCgpa = [...prog].reverse().find((p: any) => p.cgpa !== null)?.cgpa ?? null;
     const totalBacklogs = prog.reduce((s: number, p: any) => s + (p.backlog_count || 0), 0);
+    const ccCompleted = (myProfile?.cocurricular_activities || []).length;
+    const ccRequired = st?.cc_required_activities || 3;
+    const ccComponent = st?.cc_component || 'Co-Curricular (CC)';
 
     const radarData = dims.map((d: any) => ({
       dim: `${d.code}: ${d.short_name}`,
@@ -116,9 +119,9 @@ export const RoleDashboards: React.FC<Props> = ({ user, meta, onNavigate }) => {
         </div>
 
         {/* Red / Amber Early Warning Banners */}
-        {((avgAttendance !== null && avgAttendance < 75) || (latestCgpa !== null && latestCgpa < 6.0) || totalBacklogs > 0) && (
+        {((avgAttendance !== null && avgAttendance < 75) || (latestCgpa !== null && latestCgpa < 6.0) || totalBacklogs > 0 || ccCompleted < ccRequired) && (
           <div className={`rounded-xl border p-4 text-xs space-y-1.5 ${
-            (avgAttendance !== null && avgAttendance < 65) || (latestCgpa !== null && latestCgpa < 5.0) || totalBacklogs >= 2
+            (avgAttendance !== null && avgAttendance < 65) || (latestCgpa !== null && latestCgpa < 5.0) || totalBacklogs >= 2 || ccCompleted === 0
               ? 'bg-rose-50 border-rose-300 text-rose-900'
               : 'bg-amber-50 border-amber-200 text-amber-900'
           }`}>
@@ -133,6 +136,9 @@ export const RoleDashboards: React.FC<Props> = ({ user, meta, onNavigate }) => {
             )}
             {totalBacklogs > 0 && (
               <div>• <strong>Active Backlogs ({totalBacklogs}):</strong> Attend remedial sessions for timely ATKT clearance.</div>
+            )}
+            {ccCompleted < ccRequired && (
+              <div>• <strong>CC Component ({ccComponent} — {ccCompleted}/{ccRequired} activities):</strong> Attend upcoming {ccComponent} activities and upload certificates in Evidence Repository to avoid CC credit shortfall.</div>
             )}
           </div>
         )}

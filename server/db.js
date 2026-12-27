@@ -28,7 +28,7 @@ function initSchema() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
-      level TEXT NOT NULL CHECK(level IN ('JC', 'UG', 'PG')),
+      level TEXT NOT NULL CHECK(level IN ('UG', 'PG')),
       duration_years INTEGER NOT NULL DEFAULT 3,
       total_semesters INTEGER NOT NULL DEFAULT 6,
       total_credits INTEGER NOT NULL DEFAULT 120,
@@ -497,6 +497,24 @@ function initSchema() {
     ['assessor_name', 'TEXT'],
     ['assessor_role', 'TEXT'],
   ]);
+  ensureCols('students', [
+    ['cc_component', 'TEXT'],
+    ['cc_required_activities', 'INTEGER DEFAULT 3'],
+  ]);
+
+  // Purge any legacy Junior College (JC) records — Degree College (UG & PG) only
+  try {
+    const jcDept = db.prepare("SELECT id FROM departments WHERE code = 'JC'").get();
+    if (jcDept) {
+      db.prepare('DELETE FROM users WHERE department_id = ?').run(jcDept.id);
+      db.prepare('DELETE FROM students WHERE department_id = ?').run(jcDept.id);
+      db.prepare('DELETE FROM programmes WHERE department_id = ?').run(jcDept.id);
+      db.prepare('DELETE FROM departments WHERE id = ?').run(jcDept.id);
+    }
+    db.prepare("DELETE FROM users WHERE username IN ('hod_jc', 'mentor_jc', 'student_jc')").run();
+  } catch (e) {
+    console.error('JC cleanup note:', e.message);
+  }
 }
 
 function logAudit({ user_id = null, username = 'system', role = 'System', action, entity_type, entity_id = null, details = null }) {

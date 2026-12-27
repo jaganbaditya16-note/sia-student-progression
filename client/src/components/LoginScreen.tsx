@@ -157,8 +157,7 @@ export const LoginScreen: React.FC<Props> = ({ onLogin }) => {
               <span className="text-[10px] font-semibold uppercase text-slate-400 mr-1">Student Logins:</span>
               {[
                 { u: 'student', label: 'Aarav (High CGPA)' },
-                { u: 'student_risk', label: 'Rohan (Low Att/CGPA Alerts)' },
-                { u: 'student_jc', label: 'Omkar (11th JC)' },
+                { u: 'student_risk', label: 'Rohan (Low Att/CGPA/CC Alerts)' },
               ].map(s => (
                 <button
                   key={s.u}
@@ -177,10 +176,12 @@ export const LoginScreen: React.FC<Props> = ({ onLogin }) => {
               {[
                 { u: 'hod_it', label: 'HOD IT' },
                 { u: 'hod_ds', label: 'HOD DS' },
-                { u: 'hod_com', label: 'HOD Commerce' },
+                { u: 'hod_ai', label: 'HOD AI' },
+                { u: 'hod_com', label: 'HOD COM' },
+                { u: 'hod_bbi', label: 'HOD BBI' },
+                { u: 'hod_baf', label: 'HOD BAF' },
                 { u: 'hod_bms', label: 'HOD BMS' },
-                { u: 'hod_jc', label: 'HOD Junior College' },
-                { u: 'mentor_jc', label: 'JC Mentor' },
+                { u: 'hod_bammc', label: 'HOD BAMMC' },
               ].map(d => (
                 <button
                   key={d.u}

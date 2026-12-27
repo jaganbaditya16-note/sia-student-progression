@@ -54,6 +54,9 @@ export const StudentPersonalDevelopmentView: React.FC<Props> = ({ user }) => {
     : null;
   const latestCgpa = [...prog].reverse().find((p: any) => p.cgpa !== null)?.cgpa ?? null;
   const totalBacklogs = prog.reduce((s: number, p: any) => s + (p.backlog_count || 0), 0);
+  const ccCompleted = (profile.cocurricular_activities || []).length;
+  const ccRequired = st.cc_required_activities || 3;
+  const ccComponent = st.cc_component || 'Co-Curricular (CC)';
 
   // Build actionable alerts (Red = Critical, Amber = Warning)
   const alerts: Array<{ level: 'critical' | 'warning'; title: string; detail: string; action: string }> = [];
@@ -119,12 +122,12 @@ export const StudentPersonalDevelopmentView: React.FC<Props> = ({ user }) => {
     });
   }
 
-  if ((profile.cocurricular_activities || []).length === 0) {
+  if (ccCompleted < ccRequired) {
     alerts.push({
-      level: 'warning',
-      title: 'No Co-curricular Participation Logged',
-      detail: 'Holistic development includes clubs, workshops, NSS/DLLE, sports, or technical fests.',
-      action: 'Join a departmental club (e.g., Tech-Know Club, NSS, DLLE) and upload your verified certificate.',
+      level: ccCompleted === 0 ? 'critical' : 'warning',
+      title: `CC Component Shortfall: ${ccComponent} (${ccCompleted} / ${ccRequired} activities)`,
+      detail: `You are enrolled in ${ccComponent} and need ${ccRequired - ccCompleted} more verified activity(ies) to meet Co-Curricular credit requirements.`,
+      action: `Participate in upcoming ${ccComponent} events/camps/workshops and upload your certificate for Coordinator verification.`,
     });
   }
 

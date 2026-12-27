@@ -523,7 +523,7 @@ export const StudentManagementView: React.FC<Props> = ({ meta }) => {
                   onChange={e => setForm({ ...form, current_year: e.target.value })}
                   className="w-full mt-1 px-3 py-2 border border-slate-300 rounded-lg bg-white"
                 >
-                  {['11th', '12th', 'FY', 'SY', 'TY', 'PG1', 'PG2', 'Graduated', 'Discontinued', 'Transferred'].map(y => (
+                  {['FY', 'SY', 'TY', 'PG1', 'PG2', 'Graduated', 'Discontinued', 'Transferred'].map(y => (
                     <option key={y} value={y}>{y}</option>
                   ))}
                 </select>

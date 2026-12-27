@@ -66,6 +66,11 @@ function canAccessStudent(user, studentId) {
   if (user.role === 'Student') {
     return Number(user.student_id) === Number(studentId);
   }
+  if (user.role === 'Activity Coordinator') {
+    const st = db.prepare('SELECT cc_component FROM students WHERE id = ?').get(Number(studentId));
+    if (!st) return false;
+    return st.cc_component === user.coordinator_scope;
+  }
   if (isDepartmentScopedRole(user.role)) {
     const st = db.prepare('SELECT department_id FROM students WHERE id = ?').get(Number(studentId));
     if (!st) return false;

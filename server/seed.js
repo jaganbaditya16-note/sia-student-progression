@@ -1,27 +1,48 @@
 const bcrypt = require('bcryptjs');
 const { db } = require('./db');
 
-function ensureJuniorCollegeFramework() {
-  let jcDept = db.prepare("SELECT id FROM departments WHERE code = 'JC'").get();
-  if (!jcDept) {
-    const r = db.prepare('INSERT INTO departments (code, name, hod_name) VALUES (?, ?, ?)').run(
-      'JC',
-      'Department of Junior College (11th & 12th)',
-      'Prof. R. Joshi'
-    );
-    jcDept = { id: Number(r.lastInsertRowid) };
-  }
-  const jcProgs = [
-    { code: 'JC-SCI', name: '11th & 12th Science (FYJC / SYJC)', level: 'JC', duration: 2, sems: 4, credits: 80 },
-    { code: 'JC-COM', name: '11th & 12th Commerce (FYJC / SYJC)', level: 'JC', duration: 2, sems: 4, credits: 80 },
+function ensureDegreeCollegeFramework() {
+  const requiredDepts = [
+    { code: 'IT', name: 'Department of Information Technology', hod_name: 'Dr. R. Subramanian' },
+    { code: 'DS', name: 'Department of Data Science', hod_name: 'Prof. A. Kulkarni' },
+    { code: 'AI', name: 'Department of Artificial Intelligence', hod_name: 'Dr. V. Deshpande' },
+    { code: 'COM', name: 'Department of Commerce', hod_name: 'Dr. S. Iyer' },
+    { code: 'BBI', name: 'Department of Banking & Insurance (BBI)', hod_name: 'Prof. K. Mehta' },
+    { code: 'BAF', name: 'Department of Accounting & Finance (BAF)', hod_name: 'Prof. R. Nair' },
+    { code: 'BMS', name: 'Department of Management Studies (BMS)', hod_name: 'Prof. M. Deshmukh' },
+    { code: 'BAMMC', name: 'Department of Mass Media (BAMMC)', hod_name: 'Prof. S. Gokhale' },
   ];
-  for (const p of jcProgs) {
-    const exists = db.prepare('SELECT id FROM programmes WHERE code = ?').get(p.code);
-    if (!exists) {
+  const deptIds = {};
+  for (const d of requiredDepts) {
+    let row = db.prepare('SELECT id FROM departments WHERE code = ?').get(d.code);
+    if (!row) {
+      const r = db.prepare('INSERT INTO departments (code, name, hod_name) VALUES (?, ?, ?)').run(d.code, d.name, d.hod_name);
+      row = { id: Number(r.lastInsertRowid) };
+    }
+    deptIds[d.code] = row.id;
+  }
+
+  const requiredProgs = [
+    { code: 'BSC-IT', name: 'B.Sc. Information Technology (BSCIT)', level: 'UG', duration: 3, sems: 6, credits: 120, dept: 'IT' },
+    { code: 'MSC-IT', name: 'M.Sc. Information Technology (MSCIT)', level: 'PG', duration: 2, sems: 4, credits: 80, dept: 'IT' },
+    { code: 'BSC-DS', name: 'B.Sc. Data Science (DS)', level: 'UG', duration: 3, sems: 6, credits: 120, dept: 'DS' },
+    { code: 'BSC-AI', name: 'B.Sc. Artificial Intelligence (AI)', level: 'UG', duration: 3, sems: 6, credits: 120, dept: 'AI' },
+    { code: 'BCOM', name: 'B.Com. (General)', level: 'UG', duration: 3, sems: 6, credits: 120, dept: 'COM' },
+    { code: 'MCOM', name: 'M.Com. (Advanced Accountancy)', level: 'PG', duration: 2, sems: 4, credits: 80, dept: 'COM' },
+    { code: 'BBI', name: 'B.Com. (Banking & Insurance - BBI)', level: 'UG', duration: 3, sems: 6, credits: 120, dept: 'BBI' },
+    { code: 'BCOM-AF', name: 'B.Com. (Accounting & Finance - BAF)', level: 'UG', duration: 3, sems: 6, credits: 120, dept: 'BAF' },
+    { code: 'BMS', name: 'Bachelor of Management Studies (BMS)', level: 'UG', duration: 3, sems: 6, credits: 120, dept: 'BMS' },
+    { code: 'BAMMC', name: 'B.A. in Multimedia & Mass Communication (BAMMC)', level: 'UG', duration: 3, sems: 6, credits: 120, dept: 'BAMMC' },
+  ];
+  for (const p of requiredProgs) {
+    const existing = db.prepare('SELECT id FROM programmes WHERE code = ?').get(p.code);
+    if (!existing) {
       db.prepare(`
         INSERT INTO programmes (code, name, level, duration_years, total_semesters, total_credits, department_id)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(p.code, p.name, p.level, p.duration, p.sems, p.credits, jcDept.id);
+      `).run(p.code, p.name, p.level, p.duration, p.sems, p.credits, deptIds[p.dept]);
+    } else if (p.code === 'BCOM-AF') {
+      db.prepare('UPDATE programmes SET department_id = ? WHERE id = ?').run(deptIds['BAF'], existing.id);
     }
   }
 }
@@ -33,13 +54,20 @@ function ensureRoleUsers() {
 
   const requiredUsers = [
     { username: 'developer', full_name: 'DevOps & System Architect', email: 'dev@siacollege.edu.in', role: 'Developer', dept: null },
+    // Separate HOD & Mentor credentials for all Degree College departments
     { username: 'hod_ds', full_name: 'Prof. A. Kulkarni (HOD Data Science)', email: 'hod.ds@siacollege.edu.in', role: 'HOD / Department Coordinator', dept: deptMap['DS'] || null },
-    { username: 'hod_bms', full_name: 'Prof. M. Deshmukh (HOD BMS)', email: 'hod.bms@siacollege.edu.in', role: 'HOD / Department Coordinator', dept: deptMap['BMS'] || null },
-    { username: 'hod_jc', full_name: 'Prof. R. Joshi (HOD Junior College)', email: 'hod.jc@siacollege.edu.in', role: 'HOD / Department Coordinator', dept: deptMap['JC'] || null },
     { username: 'mentor_ds', full_name: 'Prof. S. Menon (DS Mentor)', email: 'mentor.ds@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['DS'] || null },
+    { username: 'hod_ai', full_name: 'Dr. V. Deshpande (HOD AI)', email: 'hod.ai@siacollege.edu.in', role: 'HOD / Department Coordinator', dept: deptMap['AI'] || null },
+    { username: 'mentor_ai', full_name: 'Prof. T. Rao (AI Mentor)', email: 'mentor.ai@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['AI'] || null },
+    { username: 'hod_bbi', full_name: 'Prof. K. Mehta (HOD BBI)', email: 'hod.bbi@siacollege.edu.in', role: 'HOD / Department Coordinator', dept: deptMap['BBI'] || null },
+    { username: 'mentor_bbi', full_name: 'Prof. P. Joshi (BBI Mentor)', email: 'mentor.bbi@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['BBI'] || null },
+    { username: 'hod_baf', full_name: 'Prof. R. Nair (HOD BAF)', email: 'hod.baf@siacollege.edu.in', role: 'HOD / Department Coordinator', dept: deptMap['BAF'] || null },
+    { username: 'mentor_baf', full_name: 'Prof. D. Shetty (BAF Mentor)', email: 'mentor.baf@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['BAF'] || null },
     { username: 'mentor_com', full_name: 'Prof. N. Kulkarni (Commerce Mentor)', email: 'mentor.com@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['COM'] || null },
+    { username: 'hod_bms', full_name: 'Prof. M. Deshmukh (HOD BMS)', email: 'hod.bms@siacollege.edu.in', role: 'HOD / Department Coordinator', dept: deptMap['BMS'] || null },
     { username: 'mentor_bms', full_name: 'Prof. K. Sawant (BMS Mentor)', email: 'mentor.bms@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['BMS'] || null },
-    { username: 'mentor_jc', full_name: 'Prof. P. More (Junior College Mentor)', email: 'mentor.jc@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['JC'] || null, scope: null },
+    { username: 'hod_bammc', full_name: 'Prof. S. Gokhale (HOD BAMMC)', email: 'hod.bammc@siacollege.edu.in', role: 'HOD / Department Coordinator', dept: deptMap['BAMMC'] || null },
+    { username: 'mentor_bammc', full_name: 'Prof. A. Patwardhan (BAMMC Mentor)', email: 'mentor.bammc@siacollege.edu.in', role: 'Faculty / Mentor', dept: deptMap['BAMMC'] || null },
     // University of Mumbai College-Level Activity & Programme Coordinators
     { username: 'nss_po', full_name: 'Prof. A. Sawant (NSS Programme Officer)', email: 'nss@siacollege.edu.in', role: 'Activity Coordinator', dept: null, scope: 'NSS' },
     { username: 'dlle_coord', full_name: 'Prof. M. Kamble (DLLE Extension Convenor)', email: 'dlle@siacollege.edu.in', role: 'Activity Coordinator', dept: null, scope: 'DLLE' },
@@ -60,7 +88,6 @@ function ensureRoleUsers() {
   const studentAccounts = [
     { username: 'student', code: 'SIA24IT001', email: 'student.sia24it001@siacollege.edu.in' },
     { username: 'student_risk', code: 'SIA24IT003', email: 'student.sia24it003@siacollege.edu.in' },
-    { username: 'student_jc', code: 'SIA26JC001', email: 'student.sia26jc001@siacollege.edu.in' },
   ];
   for (const sa of studentAccounts) {
     const st = db.prepare('SELECT id, full_name, department_id FROM students WHERE student_code = ?').get(sa.code);
@@ -102,29 +129,25 @@ function ensureRoleUsers() {
     }
   }
 
-  const jcSt = db.prepare("SELECT id FROM students WHERE student_code = 'SIA26JC001'").get();
-  if (jcSt) {
-    const hasJcAtt = db.prepare('SELECT COUNT(*) as c FROM attendance_records WHERE student_id = ?').get(jcSt.id).c;
-    if (hasJcAtt === 0) {
-      db.prepare(`
-        INSERT INTO attendance_records (student_id, academic_year, semester, overall_pct, theory_pct, practical_pct, shortage_flag, detention_flag, updated_by_name, updated_by_role, updated_at, is_demo)
-        VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, datetime('now'), 1)
-      `).run(jcSt.id, '2026-27', 1, 71, 69, 75, 'Prof. P. More (Junior College Mentor)', 'Faculty / Mentor');
-    }
-    const hasJcSkills = db.prepare('SELECT COUNT(*) as c FROM student_skills WHERE student_id = ?').get(jcSt.id).c;
-    if (hasJcSkills === 0) {
-      db.prepare(`
-        INSERT INTO student_skills (student_id, skill_name, skill_group, proficiency_pct, evidence_type, remarks, updated_by_name, updated_by_role, updated_at, is_demo)
-        VALUES (?, ?, ?, ?, 'faculty_evaluated', ?, ?, ?, datetime('now'), 1)
-      `).run(jcSt.id, 'Physics & Numerical Problem Solving', 'Domain', 62, 'Practice NCERT/Board numericals', 'Prof. P. More (Junior College Mentor)', 'Faculty / Mentor');
-    }
+  // Assign demo CC components to existing students if missing
+  const ccAssignments = [
+    ['SIA24IT001', 'NSS'],
+    ['SIA24IT002', 'Programme'],
+    ['SIA24IT003', 'NSS'],
+    ['SIA24DS001', 'DLLE'],
+    ['SIA24COM01', 'Cultural'],
+    ['SIA24AF001', 'Sports'],
+    ['SIA24BMS01', 'Cultural'],
+  ];
+  for (const [code, cc] of ccAssignments) {
+    db.prepare('UPDATE students SET cc_component = COALESCE(cc_component, ?) WHERE student_code = ?').run(cc, code);
   }
 }
 
 function seedCoreFramework() {
   const existingDims = db.prepare('SELECT COUNT(*) as c FROM dimensions').get().c;
   if (existingDims > 0) {
-    ensureJuniorCollegeFramework();
+    ensureDegreeCollegeFramework();
     ensureRoleUsers();
     return;
   }
@@ -360,7 +383,7 @@ function seedCoreFramework() {
   ];
   hQuestions.forEach((qt, idx) => insertQItem.run(q2.lastInsertRowid, qt, 'five_point', null, idx + 1));
 
-  ensureJuniorCollegeFramework();
+  ensureDegreeCollegeFramework();
   ensureRoleUsers();
 }
 
@@ -397,19 +420,21 @@ function seedDemoData() {
     { code: 'SIA26IT001', name: 'Nikhil Sawant', gender: 'Male', cohort: '2026-27', prog: 'BSC-IT', year: 'FY', sem: 1, status: 'Active', hsc: 74.8 },
     { code: 'SIA26DS001', name: 'Ishita Verma', gender: 'Female', cohort: '2026-27', prog: 'BSC-DS', year: 'FY', sem: 1, status: 'Active', hsc: 87.2 },
 
-    // Junior College (11th & 12th)
-    { code: 'SIA26JC001', name: 'Omkar Bhosale', gender: 'Male', cohort: '2026-27', prog: 'JC-SCI', year: '11th', sem: 1, status: 'Active', hsc: 84.5 },
-    { code: 'SIA26JC002', name: 'Aishwarya Pawar', gender: 'Female', cohort: '2026-27', prog: 'JC-COM', year: '11th', sem: 1, status: 'Active', hsc: 81.2 },
-    { code: 'SIA25JC001', name: 'Riya Kulkarni', gender: 'Female', cohort: '2025-26', prog: 'JC-COM', year: '12th', sem: 3, status: 'Active', hsc: 86.0 },
-    { code: 'SIA25JC002', name: 'Pranav Shinde', gender: 'Male', cohort: '2025-26', prog: 'JC-SCI', year: '12th', sem: 3, status: 'Active', hsc: 89.4 },
-    { code: 'SIA24DS002', name: 'Kunal Chavan', gender: 'Male', cohort: '2024-25', prog: 'BSC-DS', year: 'TY', sem: 5, status: 'Active', hsc: 82.0 },
-    { code: 'SIA25BMS01', name: 'Neha Rane', gender: 'Female', cohort: '2025-26', prog: 'BMS', year: 'SY', sem: 3, status: 'Active', hsc: 80.5 },
-    { code: 'SIA25AF001', name: 'Rutuja Mahajan', gender: 'Female', cohort: '2025-26', prog: 'BCOM-AF', year: 'SY', sem: 3, status: 'Active', hsc: 84.8 },
+    // Additional Degree College Departments (BBI, BAF, AI, BAMMC) & CC Component assignments
+    { code: 'SIA26BBI01', name: 'Rohan Parab', gender: 'Male', cohort: '2026-27', prog: 'BBI', year: 'FY', sem: 1, status: 'Active', hsc: 78.4, cc: 'DLLE' },
+    { code: 'SIA25BBI01', name: 'Shreya Naik', gender: 'Female', cohort: '2025-26', prog: 'BBI', year: 'SY', sem: 3, status: 'Active', hsc: 81.2, cc: 'NSS' },
+    { code: 'SIA26AI001', name: 'Aryan Tiwari', gender: 'Male', cohort: '2026-27', prog: 'BSC-AI', year: 'FY', sem: 1, status: 'Active', hsc: 86.0, cc: 'Programme' },
+    { code: 'SIA25AI001', name: 'Kavya Nair', gender: 'Female', cohort: '2025-26', prog: 'BSC-AI', year: 'SY', sem: 3, status: 'Active', hsc: 89.4, cc: 'Programme' },
+    { code: 'SIA26MMC01', name: 'Zoya Khan', gender: 'Female', cohort: '2026-27', prog: 'BAMMC', year: 'FY', sem: 1, status: 'Active', hsc: 82.0, cc: 'Cultural' },
+    { code: 'SIA25MMC01', name: 'Yash Mane', gender: 'Male', cohort: '2025-26', prog: 'BAMMC', year: 'SY', sem: 3, status: 'Active', hsc: 79.5, cc: 'Sports' },
+    { code: 'SIA24DS002', name: 'Kunal Chavan', gender: 'Male', cohort: '2024-25', prog: 'BSC-DS', year: 'TY', sem: 5, status: 'Active', hsc: 82.0, cc: 'Sports' },
+    { code: 'SIA25BMS01', name: 'Neha Rane', gender: 'Female', cohort: '2025-26', prog: 'BMS', year: 'SY', sem: 3, status: 'Active', hsc: 80.5, cc: 'Cultural' },
+    { code: 'SIA25AF001', name: 'Rutuja Mahajan', gender: 'Female', cohort: '2025-26', prog: 'BCOM-AF', year: 'SY', sem: 3, status: 'Active', hsc: 84.8, cc: 'DLLE' },
   ];
 
   const insertStudent = db.prepare(`
-    INSERT INTO students (student_code, full_name, email, phone, gender, admission_cohort, programme_id, department_id, current_year, current_semester, status, hsc_percentage, mentor_id, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+    INSERT INTO students (student_code, full_name, email, phone, gender, admission_cohort, programme_id, department_id, current_year, current_semester, status, hsc_percentage, mentor_id, cc_component, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
   `);
   const insertProgRec = db.prepare(`
     INSERT INTO academic_progression (student_id, admission_cohort, academic_year, programme_id, year_of_study, semester, sgpa, cgpa, marks_percentage, credits_earned, credits_required, result_status, promotion_status, backlog_count, backlogs_cleared, graduation_status, completion_year, is_demo)
@@ -432,7 +457,7 @@ function seedDemoData() {
     const email = `${st.code.toLowerCase()}@siacollege.edu.in`;
     const res = insertStudent.run(
       st.code, st.name, email, '9820012345', st.gender, st.cohort,
-      pInfo.id, pInfo.department_id, st.year, st.sem, st.status, st.hsc, mentorId
+      pInfo.id, pInfo.department_id, st.year, st.sem, st.status, st.hsc, mentorId, st.cc || null
     );
     const sid = Number(res.lastInsertRowid);
 
@@ -449,13 +474,12 @@ function seedDemoData() {
       insertProgRec.run(sid, '2023-24', '2024-25', pInfo.id, 'SY', 3, 8.2, 7.9, 77.9, 20, 20, 'Pass', 'Promoted', 0, 0, 'Not Graduated', null);
       insertProgRec.run(sid, '2023-24', '2025-26', pInfo.id, 'TY', 6, 8.9, 8.4, 84.5, 20, 20, 'Pass', 'Graduated', 0, 0, 'Graduated', '2025-26');
     } else if (st.cohort === '2025-26') {
-      const yr1 = st.year === 'PG2' ? 'PG1' : (st.year === '12th' ? '11th' : 'FY');
-      const yr2 = st.year === 'PG2' ? 'PG2' : (st.year === '12th' ? '12th' : 'SY');
+      const yr1 = st.year === 'PG2' ? 'PG1' : 'FY';
+      const yr2 = st.year === 'PG2' ? 'PG2' : 'SY';
       insertProgRec.run(sid, '2025-26', '2025-26', pInfo.id, yr1, 1, 7.8, 7.8, 74.1, 20, 20, 'Pass', 'Promoted', 0, 0, 'Not Graduated', null);
       insertProgRec.run(sid, '2025-26', '2026-27', pInfo.id, yr2, 3, 8.3, 8.05, 78.8, 20, 20, 'Pass', 'In Progress', 0, 0, 'Not Graduated', null);
     } else {
-      const yr1 = st.year === '11th' ? '11th' : 'FY';
-      insertProgRec.run(sid, '2026-27', '2026-27', pInfo.id, yr1, 1, 7.5, 7.5, 71.2, 20, 20, 'Pass', 'In Progress', 0, 0, 'Not Graduated', null);
+      insertProgRec.run(sid, '2026-27', '2026-27', pInfo.id, 'FY', 1, 7.5, 7.5, 71.2, 20, 20, 'Pass', 'In Progress', 0, 0, 'Not Graduated', null);
     }
 
     // 8-Dimension Entry & Exit/Periodic Assessments

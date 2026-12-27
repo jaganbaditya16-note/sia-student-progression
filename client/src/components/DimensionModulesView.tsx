@@ -13,6 +13,7 @@ interface Props {
 export const DimensionModulesView: React.FC<Props> = ({ mode, meta, user }) => {
   const [students, setStudents] = useState<Student[]>([]);
   const [rows, setRows] = useState<any[]>([]);
+  const [ccStatus, setCcStatus] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
 
   // Co-curricular form
@@ -69,7 +70,12 @@ export const DimensionModulesView: React.FC<Props> = ({ mode, meta, user }) => {
     setCarForm(f => ({ ...f, student_id: f.student_id || defaultSid }));
 
     if (mode === 'cocurricular') {
-      setRows(await apiFetch('/api/cocurricular'));
+      const [ccRows, statusRows] = await Promise.all([
+        apiFetch('/api/cocurricular'),
+        apiFetch<any[]>('/api/cocurricular/cc-status').catch(() => []),
+      ]);
+      setRows(ccRows);
+      setCcStatus(statusRows);
     } else if (mode === 'research') {
       setRows(await apiFetch('/api/research'));
     } else if (mode === 'career-readiness' || mode === 'graduate-outcomes') {
@@ -123,6 +129,54 @@ export const DimensionModulesView: React.FC<Props> = ({ mode, meta, user }) => {
             </button>
           </form>
         </div>
+
+        {/* CC Component Enrollment & At-Risk Students */}
+        {ccStatus.length > 0 && (
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-bold text-[#0f2744]">
+                  CC Component Participation &amp; At-Risk Students ({ccStatus.filter(c => c.at_risk).length} At Risk)
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Coordinators only see and manage students enrolled in their own CC unit. Students below required activities are flagged as At Risk.
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                    <th className="py-2 px-3">Student</th>
+                    <th className="py-2 px-3">Programme</th>
+                    <th className="py-2 px-3">CC Unit</th>
+                    <th className="py-2 px-3 text-right">Completed / Required</th>
+                    <th className="py-2 px-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ccStatus.map(cs => (
+                    <tr key={cs.student_id}>
+                      <td className="py-2 px-3 font-medium text-[#0f2744]">{cs.student_code} • {cs.full_name}</td>
+                      <td className="py-2 px-3">{cs.programme_code} ({cs.current_year})</td>
+                      <td className="py-2 px-3 font-semibold">{cs.cc_component}</td>
+                      <td className="py-2 px-3 text-right font-bold">{cs.completed_activities} / {cs.required_activities}</td>
+                      <td className="py-2 px-3">
+                        {cs.at_risk ? (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold">
+                            At Risk ({cs.shortfall} short)
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">On Track</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
           <table className="w-full text-xs text-left">
@@ -193,6 +247,54 @@ export const DimensionModulesView: React.FC<Props> = ({ mode, meta, user }) => {
             </button>
           </form>
         </div>
+
+        {/* CC Component Enrollment & At-Risk Students */}
+        {ccStatus.length > 0 && (
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-bold text-[#0f2744]">
+                  CC Component Participation &amp; At-Risk Students ({ccStatus.filter(c => c.at_risk).length} At Risk)
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Coordinators only see and manage students enrolled in their own CC unit. Students below required activities are flagged as At Risk.
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                    <th className="py-2 px-3">Student</th>
+                    <th className="py-2 px-3">Programme</th>
+                    <th className="py-2 px-3">CC Unit</th>
+                    <th className="py-2 px-3 text-right">Completed / Required</th>
+                    <th className="py-2 px-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ccStatus.map(cs => (
+                    <tr key={cs.student_id}>
+                      <td className="py-2 px-3 font-medium text-[#0f2744]">{cs.student_code} • {cs.full_name}</td>
+                      <td className="py-2 px-3">{cs.programme_code} ({cs.current_year})</td>
+                      <td className="py-2 px-3 font-semibold">{cs.cc_component}</td>
+                      <td className="py-2 px-3 text-right font-bold">{cs.completed_activities} / {cs.required_activities}</td>
+                      <td className="py-2 px-3">
+                        {cs.at_risk ? (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold">
+                            At Risk ({cs.shortfall} short)
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">On Track</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
           <table className="w-full text-xs text-left">

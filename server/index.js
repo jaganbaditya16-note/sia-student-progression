@@ -863,8 +863,6 @@ app.get('/api/cocurricular', requireAuth, (req, res) => {
   `).all(...params);
   res.json(rows);
 });
-  res.json(rows);
-});
 
 app.post('/api/cocurricular', requireAuth, (req, res) => {
   const { student_id, activity_name, category, activity_date, academic_year, organising_department, participation_level, role_of_student, achievement, faculty_coordinator, evidence_id } = req.body || {};

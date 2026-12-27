@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ClipboardList, Plus, Save, Award, CalendarCheck } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Plus, Save, Award, CalendarCheck, Trash2, Lock } from 'lucide-react';
 import { apiFetch } from '../api';
 import type { FrameworkMeta, Student, User } from '../types';
 import { StudentPersonalDevelopmentView } from './StudentPersonalDevelopmentView';
@@ -31,6 +31,24 @@ export const EightDimensionView: React.FC<Props> = ({ meta, user, initialDimensi
   const [skillForm, setSkillForm] = useState({ skill_name: '', skill_group: 'Technical', proficiency_pct: '75', evidence_type: 'faculty_evaluated', remarks: '' });
   const [attForm, setAttForm] = useState({ academic_year: '2026-27', semester: '1', overall_pct: '85', theory_pct: '', practical_pct: '' });
   const [opsMsg, setOpsMsg] = useState('');
+  const [satisfactionRows, setSatisfactionRows] = useState<any[]>([]);
+
+  const loadSatisfactionRows = () => {
+    apiFetch<any[]>('/api/assessments?dimension_code=H').then(setSatisfactionRows).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (dimensionCode === 'H' && !isStudent) {
+      loadSatisfactionRows();
+    }
+  }, [dimensionCode, isStudent]);
+
+  const handleDeleteSatisfaction = async (id: number) => {
+    if (!window.confirm('Delete this student satisfaction feedback entry?')) return;
+    await apiFetch(`/api/assessments/${id}`, { method: 'DELETE' });
+    setSaveMsg('Feedback entry deleted.');
+    loadSatisfactionRows();
+  };
 
   // Questionnaires state
   const [questionnaires, setQuestionnaires] = useState<any[]>([]);
@@ -167,7 +185,65 @@ export const EightDimensionView: React.FC<Props> = ({ meta, user, initialDimensi
         )}
       </div>
 
-      {tab === 'assess' ? (
+      {tab === 'assess' && dimensionCode === 'H' && !isStudent ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-base font-bold text-[#0f2744] flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#c9a227]" /> Student Satisfaction Feedback (Read-Only View)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Only students can submit Dimension H feedback about teaching, labs, and institutional support. HODs and Administrators can review or delete inappropriate entries, but cannot alter ratings.
+              </p>
+            </div>
+            <span className="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-medium">
+              {satisfactionRows.length} entries
+            </span>
+          </div>
+          {saveMsg && (
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">{saveMsg}</div>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                  <th className="py-2.5 px-3">Student</th>
+                  <th className="py-2.5 px-3">Parameter</th>
+                  <th className="py-2.5 px-3">Stage / Year</th>
+                  <th className="py-2.5 px-3 text-right">Rating (1–5)</th>
+                  <th className="py-2.5 px-3">Remarks</th>
+                  {(user.role === 'HOD / Department Coordinator' || user.role === 'Administrator') && (
+                    <th className="py-2.5 px-3 text-right">Action</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {satisfactionRows.length === 0 ? (
+                  <tr><td colSpan={6} className="py-6 text-center text-slate-400">No student satisfaction feedback entries recorded yet.</td></tr>
+                ) : satisfactionRows.map(r => (
+                  <tr key={r.id}>
+                    <td className="py-2.5 px-3 font-medium text-[#0f2744]">{r.student_code} • {r.full_name}</td>
+                    <td className="py-2.5 px-3">{r.parameter_name}</td>
+                    <td className="py-2.5 px-3">{r.stage} ({r.academic_year})</td>
+                    <td className="py-2.5 px-3 text-right font-bold">{r.is_na ? 'N/A' : `${r.score} / 5`}</td>
+                    <td className="py-2.5 px-3 text-slate-600">{r.remarks || '—'}</td>
+                    {(user.role === 'HOD / Department Coordinator' || user.role === 'Administrator') && (
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          onClick={() => handleDeleteSatisfaction(r.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : tab === 'assess' ? (
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           {/* Rubric Legend */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">

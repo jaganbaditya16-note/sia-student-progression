@@ -513,3 +513,56 @@ test('21. Student Self-Scoring Blocked & Mentor/HOD Attribution + Attendance Ale
   assert.ok(ratedSkill.updated_by_name.includes('Sharma'));
   assert.ok(prof.data.attendance_records.some(a => a.semester === 6 && a.overall_pct === 62));
 });
+
+test('22. HOD Read-Only/Delete on Dim H & student_risk / student_jc accounts', async () => {
+  const stLogin = await req('POST', '/api/auth/login', { username: 'student', password: 'Sia@2026' }, null);
+  const stToken = stLogin.data.token;
+  const stId = stLogin.data.user.student_id;
+
+  // Student submits Dimension H feedback
+  const paramsH = await req('GET', '/api/meta/parameters?dimension_code=H', null, stToken);
+  const subH = await req('POST', '/api/assessments/bulk', {
+    student_id: stId,
+    dimension_code: 'H',
+    academic_year: '2026-27',
+    stage: 'Periodic',
+    assessor_type: 'Self',
+    scores: [{ parameter_id: paramsH.data[0].id, score: 2, remarks: 'Lab computers slow' }],
+  }, stToken);
+  assert.equal(subH.status, 201);
+
+  // HOD CANNOT submit or alter Dimension H feedback (403)
+  const hodSubmitH = await req('POST', '/api/assessments/bulk', {
+    student_id: stId,
+    dimension_code: 'H',
+    academic_year: '2026-27',
+    stage: 'Periodic',
+    assessor_type: 'Faculty',
+    scores: [{ parameter_id: paramsH.data[0].id, score: 5 }],
+  }, hodItToken);
+  assert.equal(hodSubmitH.status, 403);
+
+  // HOD can view & delete Dimension H entry in own dept, but NOT from another dept
+  const hRows = await req('GET', `/api/assessments?dimension_code=H&student_id=${stId}`, null, hodItToken);
+  assert.equal(hRows.status, 200);
+  const targetH = hRows.data.find(r => r.remarks === 'Lab computers slow');
+  assert.ok(targetH);
+
+  const hodComLogin = await req('POST', '/api/auth/login', { username: 'hod_com', password: 'Sia@2026' }, null);
+  const crossDel = await req('DELETE', `/api/assessments/${targetH.id}`, null, hodComLogin.data.token);
+  assert.equal(crossDel.status, 403);
+
+  const ownDel = await req('DELETE', `/api/assessments/${targetH.id}`, null, hodItToken);
+  assert.equal(ownDel.status, 200);
+
+  // student_risk & student_jc logins have low attendance/skills seeded
+  const riskLogin = await req('POST', '/api/auth/login', { username: 'student_risk', password: 'Sia@2026' }, null);
+  assert.equal(riskLogin.status, 200);
+  const riskProf = await req('GET', `/api/students/${riskLogin.data.user.student_id}/profile`, null, riskLogin.data.token);
+  assert.ok(riskProf.data.attendance_records.some(a => a.overall_pct < 65));
+  assert.ok(riskProf.data.student_skills.some(s => s.proficiency_pct < 50));
+
+  const jcLogin = await req('POST', '/api/auth/login', { username: 'student_jc', password: 'Sia@2026' }, null);
+  assert.equal(jcLogin.status, 200);
+  assert.equal(jcLogin.data.user.role, 'Student');
+});

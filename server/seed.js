@@ -57,15 +57,67 @@ function ensureRoleUsers() {
     }
   }
 
-  const demoSt = db.prepare("SELECT id, full_name, department_id FROM students WHERE student_code = 'SIA24IT001'").get();
-  const stUser = db.prepare("SELECT id, student_id FROM users WHERE username = 'student'").get();
-  if (demoSt && !stUser) {
-    db.prepare(`
-      INSERT INTO users (username, full_name, email, password_hash, role, department_id, student_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run('student', `${demoSt.full_name} (SIA24IT001)`, 'student.sia24it001@siacollege.edu.in', passHash, 'Student', demoSt.department_id, demoSt.id);
-  } else if (demoSt && stUser && !stUser.student_id) {
-    db.prepare('UPDATE users SET student_id = ?, department_id = ? WHERE id = ?').run(demoSt.id, demoSt.department_id, stUser.id);
+  const studentAccounts = [
+    { username: 'student', code: 'SIA24IT001', email: 'student.sia24it001@siacollege.edu.in' },
+    { username: 'student_risk', code: 'SIA24IT003', email: 'student.sia24it003@siacollege.edu.in' },
+    { username: 'student_jc', code: 'SIA26JC001', email: 'student.sia26jc001@siacollege.edu.in' },
+  ];
+  for (const sa of studentAccounts) {
+    const st = db.prepare('SELECT id, full_name, department_id FROM students WHERE student_code = ?').get(sa.code);
+    const u = db.prepare('SELECT id, student_id FROM users WHERE username = ?').get(sa.username);
+    if (st && !u) {
+      db.prepare(`
+        INSERT INTO users (username, full_name, email, password_hash, role, department_id, student_id)
+        VALUES (?, ?, ?, ?, 'Student', ?, ?)
+      `).run(sa.username, `${st.full_name} (${sa.code})`, sa.email, passHash, st.department_id, st.id);
+    } else if (st && u && !u.student_id) {
+      db.prepare('UPDATE users SET student_id = ?, department_id = ? WHERE id = ?').run(st.id, st.department_id, u.id);
+    }
+  }
+
+  // Ensure demo attendance & skill alerts exist for student_risk (SIA24IT003) and student_jc (SIA26JC001)
+  const riskSt = db.prepare("SELECT id FROM students WHERE student_code = 'SIA24IT003'").get();
+  if (riskSt) {
+    const hasAtt = db.prepare('SELECT COUNT(*) as c FROM attendance_records WHERE student_id = ?').get(riskSt.id).c;
+    if (hasAtt === 0) {
+      db.prepare(`
+        INSERT INTO attendance_records (student_id, academic_year, semester, overall_pct, theory_pct, practical_pct, shortage_flag, detention_flag, updated_by_name, updated_by_role, updated_at, is_demo)
+        VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, datetime('now'), 1)
+      `).run(riskSt.id, '2025-26', 4, 64, 60, 70, 'Prof. P. Sharma (Faculty Mentor)', 'Faculty / Mentor');
+      db.prepare(`
+        INSERT INTO attendance_records (student_id, academic_year, semester, overall_pct, theory_pct, practical_pct, shortage_flag, detention_flag, updated_by_name, updated_by_role, updated_at, is_demo)
+        VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?, datetime('now'), 1)
+      `).run(riskSt.id, '2026-27', 5, 58, 55, 63, 'Dr. R. Subramanian (HOD IT)', 'HOD / Department Coordinator');
+    }
+    const hasSkills = db.prepare('SELECT COUNT(*) as c FROM student_skills WHERE student_id = ?').get(riskSt.id).c;
+    if (hasSkills === 0) {
+      db.prepare(`
+        INSERT INTO student_skills (student_id, skill_name, skill_group, proficiency_pct, evidence_type, remarks, updated_by_name, updated_by_role, updated_at, is_demo)
+        VALUES (?, ?, ?, ?, 'faculty_evaluated', ?, ?, ?, datetime('now'), 1)
+      `).run(riskSt.id, 'Data Structures & Algorithms', 'Technical', 42, 'Needs weekly lab practice', 'Prof. P. Sharma (Faculty Mentor)', 'Faculty / Mentor');
+      db.prepare(`
+        INSERT INTO student_skills (student_id, skill_name, skill_group, proficiency_pct, evidence_type, remarks, updated_by_name, updated_by_role, updated_at, is_demo)
+        VALUES (?, ?, ?, ?, 'faculty_evaluated', ?, ?, ?, datetime('now'), 1)
+      `).run(riskSt.id, 'SQL & Database Design', 'Domain', 55, 'Complete remedial SQL exercises', 'Dr. R. Subramanian (HOD IT)', 'HOD / Department Coordinator');
+    }
+  }
+
+  const jcSt = db.prepare("SELECT id FROM students WHERE student_code = 'SIA26JC001'").get();
+  if (jcSt) {
+    const hasJcAtt = db.prepare('SELECT COUNT(*) as c FROM attendance_records WHERE student_id = ?').get(jcSt.id).c;
+    if (hasJcAtt === 0) {
+      db.prepare(`
+        INSERT INTO attendance_records (student_id, academic_year, semester, overall_pct, theory_pct, practical_pct, shortage_flag, detention_flag, updated_by_name, updated_by_role, updated_at, is_demo)
+        VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, datetime('now'), 1)
+      `).run(jcSt.id, '2026-27', 1, 71, 69, 75, 'Prof. P. More (Junior College Mentor)', 'Faculty / Mentor');
+    }
+    const hasJcSkills = db.prepare('SELECT COUNT(*) as c FROM student_skills WHERE student_id = ?').get(jcSt.id).c;
+    if (hasJcSkills === 0) {
+      db.prepare(`
+        INSERT INTO student_skills (student_id, skill_name, skill_group, proficiency_pct, evidence_type, remarks, updated_by_name, updated_by_role, updated_at, is_demo)
+        VALUES (?, ?, ?, ?, 'faculty_evaluated', ?, ?, ?, datetime('now'), 1)
+      `).run(jcSt.id, 'Physics & Numerical Problem Solving', 'Domain', 62, 'Practice NCERT/Board numericals', 'Prof. P. More (Junior College Mentor)', 'Faculty / Mentor');
+    }
   }
 }
 

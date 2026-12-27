@@ -722,13 +722,20 @@ app.get('/api/assessments', requireAuth, (req, res) => {
   const { student_id, dimension_code, stage, academic_year } = req.query;
   const where = [];
   const params = [];
+  if (req.user.role === 'Student') {
+    where.push('a.student_id = ?');
+    params.push(req.user.student_id || -1);
+  } else if (isDepartmentScopedRole(req.user.role) && req.user.department_id) {
+    where.push('s.department_id = ?');
+    params.push(req.user.department_id);
+  }
   if (student_id) { where.push('a.student_id = ?'); params.push(Number(student_id)); }
   if (dimension_code) { where.push('a.dimension_code = ?'); params.push(dimension_code); }
   if (stage) { where.push('a.stage = ?'); params.push(stage); }
   if (academic_year) { where.push('a.academic_year = ?'); params.push(academic_year); }
 
   const rows = db.prepare(`
-    SELECT a.*, s.student_code, s.full_name, dp.parameter_name, dp.parameter_key
+    SELECT a.*, s.student_code, s.full_name, s.department_id as student_department_id, dp.parameter_name, dp.parameter_key
     FROM assessments a
     JOIN students s ON a.student_id = s.id
     JOIN dimension_parameters dp ON a.parameter_id = dp.id
@@ -747,6 +754,8 @@ app.post('/api/assessments/bulk', requireAuth, (req, res) => {
     if (assessor_type !== 'Self' || dimension_code !== 'H') {
       return res.status(403).json({ error: 'Students cannot score their own skills or personal development. Only Mentors and HODs can evaluate Dimensions A-G.' });
     }
+  } else if (dimension_code === 'H' && req.user.role !== 'Administrator') {
+    return res.status(403).json({ error: 'Student Satisfaction feedback (Dimension H) can only be submitted by students. Staff and HODs have read-only access (HODs may delete inappropriate entries).' });
   }
   if (!student_id || !dimension_code || !academic_year || !stage || !Array.isArray(scores)) {
     return res.status(400).json({ error: 'student_id, dimension_code, academic_year, stage, and scores[] are required' });
@@ -771,6 +780,25 @@ app.post('/api/assessments/bulk', requireAuth, (req, res) => {
   }
   logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'RECORD_ASSESSMENT', entity_type: 'assessments', entity_id: student_id, details: { dimension_code, stage, saved, assessor_name: req.user.full_name } });
   res.status(201).json({ ok: true, saved, assessor_name: req.user.full_name });
+});
+
+app.delete('/api/assessments/:id', requireAuth, requireRole('HOD / Department Coordinator', 'Administrator'), (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare(`
+    SELECT a.*, s.department_id as student_department_id
+    FROM assessments a JOIN students s ON a.student_id = s.id
+    WHERE a.id = ?
+  `).get(id);
+  if (!row) return res.status(404).json({ error: 'Feedback/assessment record not found' });
+  if (row.dimension_code !== 'H') {
+    return res.status(403).json({ error: 'Only Student Satisfaction (Dimension H) feedback entries can be deleted here' });
+  }
+  if (req.user.role === 'HOD / Department Coordinator' && Number(row.student_department_id) !== Number(req.user.department_id)) {
+    return res.status(403).json({ error: 'HODs can only delete feedback within their own department' });
+  }
+  db.prepare('DELETE FROM assessments WHERE id = ?').run(id);
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'DELETE_SATISFACTION_FEEDBACK', entity_type: 'assessments', entity_id: id, details: { student_id: row.student_id, parameter_id: row.parameter_id } });
+  res.json({ ok: true });
 });
 
 // ==================== CO-CURRICULAR (DIM D) ====================

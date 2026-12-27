@@ -79,7 +79,7 @@ export const EvidenceRepositoryView: React.FC<Props> = ({ meta, user }) => {
   };
 
   const canVerifyRow = (f: any) => {
-    if (f.verification_status === 'Approved' || f.verification_status === 'Rejected') return false;
+    if (isSpectator || f.verification_status === 'Approved' || f.verification_status === 'Rejected') return false;
     const role = user.role;
     if (role === 'Administrator') return true;
     const sameDept = !f.student_department_id || Number(f.student_department_id) === Number(user.department_id);
@@ -127,8 +127,11 @@ export const EvidenceRepositoryView: React.FC<Props> = ({ meta, user }) => {
     return 'bg-amber-100 text-amber-800';
   };
 
+  const isSpectator = user.role === 'IQAC Coordinator' || user.role === 'Principal';
+
   return (
     <div className="space-y-6">
+      {!isSpectator && (
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
         <h3 className="text-base font-bold text-[#0f2744] mb-1 flex items-center gap-2">
           <FolderCheck className="w-4 h-4 text-[#c9a227]" /> Upload Verifiable Evidence &amp; Certificates
@@ -159,6 +162,7 @@ export const EvidenceRepositoryView: React.FC<Props> = ({ meta, user }) => {
           </button>
         </form>
       </div>
+      )}
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -417,13 +417,15 @@ test('20. Multi-level Document Verification (Teacher->HOD->Principal & MU Coordi
   assert.equal(v2.status, 200);
   assert.equal(v2.data.verification_status, 'Pending Principal');
 
-  // Principal approves -> Approved & Published
-  const v3 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, prinToken);
+  // Principal is a read-only spectator (403); Administrator performs final approval -> Approved
+  const prinBlocked1 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, prinToken);
+  assert.equal(prinBlocked1.status, 403);
+  const v3 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, adminToken);
   assert.equal(v3.status, 200);
   assert.equal(v3.data.verification_status, 'Approved');
   assert.equal(v3.data.is_public_approved, 1);
 
-  // B) NSS Certificate: Student -> NSS PO -> Principal
+  // B) NSS Certificate: Student -> NSS PO -> Admin Final Approval
   const fd2 = new FormData();
   fd2.append('title', 'MU NSS 7-Day Camp Certificate');
   fd2.append('doc_category', 'NSS');
@@ -443,11 +445,11 @@ test('20. Multi-level Document Verification (Teacher->HOD->Principal & MU Coordi
   assert.equal(nssVer.status, 200);
   assert.equal(nssVer.data.verification_status, 'Pending Principal');
 
-  // Principal approves -> Approved
-  const nssPrin = await req('POST', `/api/evidence/${up2.data.id}/verify`, { action: 'approve' }, prinToken);
-  assert.equal(nssPrin.status, 200);
-  assert.equal(nssPrin.data.verification_status, 'Approved');
-  assert.equal(nssPrin.data.is_public_approved, 1);
+  // Administrator performs final approval -> Approved
+  const nssAdmin = await req('POST', `/api/evidence/${up2.data.id}/verify`, { action: 'approve' }, adminToken);
+  assert.equal(nssAdmin.status, 200);
+  assert.equal(nssAdmin.data.verification_status, 'Approved');
+  assert.equal(nssAdmin.data.is_public_approved, 1);
 });
 
 test('21. Student Self-Scoring Blocked & Mentor/HOD Attribution + Attendance Alerts', async () => {
@@ -583,4 +585,43 @@ test('22. HOD Read-Only/Delete on Dim H & student_risk / student_jc accounts', a
     participation_level: 2,
   }, nssToken);
   assert.equal(forbidCc.status, 403);
+});
+
+test('23. Principal/IQAC Spectator Mode, HOD Department Mentors & Zero JC Check', async () => {
+  const iqacLogin = await req('POST', '/api/auth/login', { username: 'iqac', password: 'Sia@2026' }, null);
+  const iqacToken = iqacLogin.data.token;
+  const prinLogin = await req('POST', '/api/auth/login', { username: 'principal', password: 'Sia@2026' }, null);
+  const prinToken = prinLogin.data.token;
+
+  // Both IQAC and Principal can VIEW analytics, faculty, and reports
+  const iqacDash = await req('GET', '/api/analytics/dashboard', null, iqacToken);
+  assert.equal(iqacDash.status, 200);
+  const prinFac = await req('GET', '/api/faculty', null, prinToken);
+  assert.equal(prinFac.status, 200);
+  assert.ok(prinFac.data.length >= 16);
+
+  // Both IQAC and Principal are BLOCKED from modifying anything (403)
+  const iqacWrite = await req('PUT', '/api/meta/weights', { weights: { A: 20, B: 15, C: 10, D: 10, E: 10, F: 15, G: 10, H: 10 } }, iqacToken);
+  assert.equal(iqacWrite.status, 403);
+  const prinWrite = await req('POST', '/api/students', { student_code: 'SIA99X', full_name: 'Blocked', admission_cohort: '2026-27', programme_id: 1 }, prinToken);
+  assert.equal(prinWrite.status, 403);
+
+  // HOD IT sees ONLY IT mentors and can update them, but CANNOT update DS/BBI mentors (403)
+  const itFac = await req('GET', '/api/faculty', null, hodItToken);
+  assert.equal(itFac.status, 200);
+  assert.ok(itFac.data.length >= 2);
+  assert.ok(itFac.data.every(f => f.department_code === 'IT'));
+
+  const updItFac = await req('PUT', `/api/faculty/${itFac.data[0].id}`, { days_present: 175, pending_leave_requests: 0 }, hodItToken);
+  assert.equal(updItFac.status, 200);
+
+  const otherFac = prinFac.data.find(f => f.department_code === 'BBI');
+  assert.ok(otherFac);
+  const crossUpd = await req('PUT', `/api/faculty/${otherFac.id}`, { days_present: 100 }, hodItToken);
+  assert.equal(crossUpd.status, 403);
+
+  // Zero JC anywhere in framework
+  const fw = await req('GET', '/api/meta/framework', null, iqacToken);
+  assert.ok(!fw.data.departments.some(d => d.code === 'JC'));
+  assert.ok(!fw.data.programmes.some(p => p.level === 'JC' || p.code.startsWith('JC-')));
 });

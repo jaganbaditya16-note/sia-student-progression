@@ -20,6 +20,10 @@ function isDepartmentScopedRole(role) {
   return role === 'HOD / Department Coordinator' || role === 'Faculty / Mentor';
 }
 
+function isSpectatorRole(role) {
+  return role === 'IQAC Coordinator' || role === 'Principal';
+}
+
 function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : req.query.token;
@@ -29,6 +33,11 @@ function requireAuth(req, res, next) {
   try {
     const payload = jwt.verify(token, JWT_SECRET);
     req.user = payload;
+    if (req.method !== 'GET' && isSpectatorRole(payload.role)) {
+      return res.status(403).json({
+        error: `Access denied: ${payload.role} is a view-only spectator role and cannot modify institutional records.`,
+      });
+    }
     next();
   } catch {
     return res.status(401).json({ error: 'Invalid or expired session token' });
@@ -83,6 +92,7 @@ module.exports = {
   JWT_SECRET,
   ALL_ROLES,
   isDepartmentScopedRole,
+  isSpectatorRole,
   requireAuth,
   requireRole,
   getEffectiveDeptFilter,

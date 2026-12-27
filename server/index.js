@@ -150,10 +150,11 @@ app.post('/api/auth/users', requireAuth, requireRole('Administrator', 'HOD / Dep
 
 // ==================== METADATA, DIMENSIONS, WEIGHTS & PARAMETERS ====================
 app.get('/api/meta/framework', requireAuth, (req, res) => {
-  const departments = db.prepare('SELECT * FROM departments ORDER BY code').all();
+  const departments = db.prepare("SELECT * FROM departments WHERE code != 'JC' ORDER BY code").all();
   const programmes = db.prepare(`
     SELECT p.*, d.name as department_name, d.code as department_code
     FROM programmes p JOIN departments d ON p.department_id = d.id
+    WHERE p.level IN ('UG', 'PG') AND d.code != 'JC'
     ORDER BY p.level, p.code
   `).all();
   const dimensions = db.prepare('SELECT * FROM dimensions ORDER BY code').all();
@@ -1124,6 +1125,108 @@ app.post('/api/evidence/:id/verify', requireAuth, (req, res) => {
 
   logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: `EVIDENCE_${action.toUpperCase()}`, entity_type: 'evidence_files', entity_id: id, details: { from: ev.verification_status, to: nextStatus } });
   res.json({ ok: true, id, verification_status: nextStatus, is_public_approved: nextStatus === 'Approved' ? 1 : 0 });
+});
+
+// ==================== HOD DEPARTMENT FACULTY & MENTORS MANAGEMENT ====================
+app.get('/api/faculty', requireAuth, (req, res) => {
+  if (req.user.role === 'Student' || req.user.role === 'Activity Coordinator') {
+    return res.status(403).json({ error: 'Access denied for faculty/mentor records' });
+  }
+  const deptId = getEffectiveDeptFilter(req, req.query.department_id);
+  const where = deptId ? 'WHERE f.department_id = ?' : '';
+  const rows = db.prepare(`
+    SELECT f.*, d.code as department_code, d.name as department_name,
+           ROUND((CAST(f.days_present AS REAL) / NULLIF(f.working_days, 0)) * 100, 1) as attendance_pct
+    FROM faculty_records f
+    JOIN departments d ON f.department_id = d.id
+    ${where}
+    ORDER BY d.code, f.designation DESC, f.full_name
+  `).all(...(deptId ? [deptId] : []));
+  res.json(rows);
+});
+
+app.post('/api/faculty', requireAuth, requireRole('Administrator', 'HOD / Department Coordinator'), (req, res) => {
+  const b = req.body || {};
+  const deptId = req.user.role === 'HOD / Department Coordinator'
+    ? Number(req.user.department_id)
+    : Number(b.department_id);
+
+  if (!deptId || !b.employee_code || !b.full_name) {
+    return res.status(400).json({ error: 'department_id, employee_code, and full_name are required' });
+  }
+  if (req.user.role === 'HOD / Department Coordinator' && b.department_id && Number(b.department_id) !== deptId) {
+    return res.status(403).json({ error: 'HODs can only add mentors within their own department' });
+  }
+  try {
+    const r = db.prepare(`
+      INSERT INTO faculty_records (
+        department_id, employee_code, full_name, designation, qualification, specialization,
+        working_days, days_present, leaves_taken, pending_leave_requests, leave_type_summary,
+        assigned_mentees_count, mentor_meetings_conducted, lectures_planned, lectures_taken,
+        syllabus_completion_pct, research_papers_count, fdp_attended_count, status, remarks, is_demo
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    `).run(
+      deptId, b.employee_code, b.full_name, b.designation || 'Assistant Professor',
+      b.qualification || null, b.specialization || null,
+      Number(b.working_days ?? 180), Number(b.days_present ?? 170), Number(b.leaves_taken ?? 0),
+      Number(b.pending_leave_requests ?? 0), b.leave_type_summary || 'CL: 0, ML: 0',
+      Number(b.assigned_mentees_count ?? 15), Number(b.mentor_meetings_conducted ?? 4),
+      Number(b.lectures_planned ?? 120), Number(b.lectures_taken ?? 110),
+      Number(b.syllabus_completion_pct ?? 90), Number(b.research_papers_count ?? 0),
+      Number(b.fdp_attended_count ?? 1), b.status || 'Active', b.remarks || null
+    );
+    logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'CREATE_FACULTY', entity_type: 'faculty_records', entity_id: r.lastInsertRowid, details: { employee_code: b.employee_code, deptId } });
+    res.status(201).json({ id: Number(r.lastInsertRowid) });
+  } catch {
+    res.status(409).json({ error: 'Employee code already exists' });
+  }
+});
+
+app.put('/api/faculty/:id', requireAuth, requireRole('Administrator', 'HOD / Department Coordinator'), (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM faculty_records WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Faculty/mentor record not found' });
+  if (req.user.role === 'HOD / Department Coordinator' && Number(existing.department_id) !== Number(req.user.department_id)) {
+    return res.status(403).json({ error: 'HODs can only update mentors within their own department' });
+  }
+  const b = req.body || {};
+  db.prepare(`
+    UPDATE faculty_records
+    SET working_days = COALESCE(?, working_days),
+        days_present = COALESCE(?, days_present),
+        leaves_taken = COALESCE(?, leaves_taken),
+        pending_leave_requests = COALESCE(?, pending_leave_requests),
+        leave_type_summary = COALESCE(?, leave_type_summary),
+        assigned_mentees_count = COALESCE(?, assigned_mentees_count),
+        mentor_meetings_conducted = COALESCE(?, mentor_meetings_conducted),
+        lectures_planned = COALESCE(?, lectures_planned),
+        lectures_taken = COALESCE(?, lectures_taken),
+        syllabus_completion_pct = COALESCE(?, syllabus_completion_pct),
+        research_papers_count = COALESCE(?, research_papers_count),
+        fdp_attended_count = COALESCE(?, fdp_attended_count),
+        status = COALESCE(?, status),
+        remarks = COALESCE(?, remarks),
+        updated_at = datetime('now')
+    WHERE id = ?
+  `).run(
+    b.working_days !== undefined ? Number(b.working_days) : null,
+    b.days_present !== undefined ? Number(b.days_present) : null,
+    b.leaves_taken !== undefined ? Number(b.leaves_taken) : null,
+    b.pending_leave_requests !== undefined ? Number(b.pending_leave_requests) : null,
+    b.leave_type_summary ?? null,
+    b.assigned_mentees_count !== undefined ? Number(b.assigned_mentees_count) : null,
+    b.mentor_meetings_conducted !== undefined ? Number(b.mentor_meetings_conducted) : null,
+    b.lectures_planned !== undefined ? Number(b.lectures_planned) : null,
+    b.lectures_taken !== undefined ? Number(b.lectures_taken) : null,
+    b.syllabus_completion_pct !== undefined ? Number(b.syllabus_completion_pct) : null,
+    b.research_papers_count !== undefined ? Number(b.research_papers_count) : null,
+    b.fdp_attended_count !== undefined ? Number(b.fdp_attended_count) : null,
+    b.status ?? null,
+    b.remarks ?? null,
+    id
+  );
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'UPDATE_FACULTY', entity_type: 'faculty_records', entity_id: id });
+  res.json({ ok: true });
 });
 
 app.get('/api/evidence/:id/download', requireAuth, (req, res) => {

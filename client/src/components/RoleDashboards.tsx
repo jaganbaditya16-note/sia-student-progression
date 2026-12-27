@@ -265,6 +265,11 @@ export const RoleDashboards: React.FC<Props> = ({ user, meta, onNavigate }) => {
 
         {/* Role Quick Actions */}
         <div className="flex flex-wrap gap-2 text-xs">
+          {(user.role === 'HOD / Department Coordinator') && (
+            <button onClick={() => onNavigate('department-mentors')} className="px-3 py-1.5 rounded-lg bg-[#c9a227] text-[#0f2744] font-bold inline-flex items-center gap-1 cursor-pointer">
+              Department Mentors &amp; Leaves
+            </button>
+          )}
           {(user.role === 'Faculty / Mentor' || user.role === 'HOD / Department Coordinator') && (
             <>
               <button onClick={() => onNavigate('eight-dimension')} className="px-3 py-1.5 rounded-lg bg-[#0f2744] text-white font-medium inline-flex items-center gap-1 cursor-pointer">

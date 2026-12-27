@@ -142,6 +142,43 @@ function ensureRoleUsers() {
   for (const [code, cc] of ccAssignments) {
     db.prepare('UPDATE students SET cc_component = COALESCE(cc_component, ?) WHERE student_code = ?').run(cc, code);
   }
+
+  // Seed demo Faculty / Mentors for every Degree College department
+  const existingFac = db.prepare('SELECT COUNT(*) as c FROM faculty_records').get().c;
+  if (existingFac === 0) {
+    const insFac = db.prepare(`
+      INSERT INTO faculty_records (
+        department_id, employee_code, full_name, designation, qualification, specialization,
+        working_days, days_present, leaves_taken, pending_leave_requests, leave_type_summary,
+        assigned_mentees_count, mentor_meetings_conducted, lectures_planned, lectures_taken,
+        syllabus_completion_pct, research_papers_count, fdp_attended_count, status, remarks, is_demo
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+    `);
+    const facRows = [
+      ['IT', 'FAC-IT-01', 'Prof. P. Sharma', 'Assistant Professor', 'M.Sc. IT, SET', 'Cloud & Full-Stack', 180, 174, 4, 0, 'CL: 3, ML: 1', 18, 8, 120, 116, 96.5, 3, 2, 'Active', 'Lead TY B.Sc. IT Mentor'],
+      ['IT', 'FAC-IT-02', 'Prof. S. Gawde', 'Assistant Professor', 'M.Tech (CS)', 'Cyber Security & Networks', 180, 166, 9, 1, 'CL: 5, ML: 4', 16, 6, 120, 110, 91.0, 2, 3, 'Active', '1 Medical Leave pending approval'],
+      ['DS', 'FAC-DS-01', 'Prof. S. Menon', 'Assistant Professor', 'M.Sc. DS, NET', 'Machine Learning', 180, 176, 3, 0, 'CL: 2, EL: 1', 15, 7, 110, 108, 98.0, 4, 2, 'Active', 'Data Science Lab In-Charge'],
+      ['DS', 'FAC-DS-02', 'Prof. R. Chavan', 'Assistant Professor', 'M.E. (IT)', 'Big Data & Statistics', 180, 162, 12, 1, 'CL: 6, ML: 6', 14, 5, 110, 98, 88.5, 1, 1, 'On Leave', 'On 3-day Duty Leave for FDP'],
+      ['AI', 'FAC-AI-01', 'Prof. T. Rao', 'Assistant Professor', 'Ph.D. (AI)', 'Deep Learning & NLP', 180, 175, 4, 0, 'CL: 4', 15, 7, 115, 112, 95.0, 5, 3, 'Active', 'AI Research Cell Coordinator'],
+      ['AI', 'FAC-AI-02', 'Prof. N. Bhave', 'Assistant Professor', 'M.Tech (AI)', 'Computer Vision', 180, 170, 6, 0, 'CL: 4, ML: 2', 12, 6, 115, 108, 92.0, 2, 2, 'Active', 'FY AI Mentor'],
+      ['COM', 'FAC-COM-01', 'Prof. N. Kulkarni', 'Associate Professor', 'Ph.D., M.Com.', 'Corporate Accounting', 180, 173, 5, 0, 'CL: 3, EL: 2', 22, 7, 130, 125, 95.0, 4, 2, 'Active', 'M.Com. Research Guide'],
+      ['COM', 'FAC-COM-02', 'Prof. V. Joshi', 'Assistant Professor', 'M.Com., NET', 'Business Economics', 180, 168, 8, 1, 'CL: 5, ML: 3', 20, 6, 130, 118, 90.0, 1, 2, 'Active', '1 CL request awaiting HOD review'],
+      ['BBI', 'FAC-BBI-01', 'Prof. P. Joshi', 'Assistant Professor', 'M.Com., MBA (Fin)', 'Banking & Risk Mgmt', 180, 174, 4, 0, 'CL: 4', 18, 7, 120, 115, 94.0, 2, 2, 'Active', 'BBI Internship Mentor'],
+      ['BBI', 'FAC-BBI-02', 'Prof. A. Tendulkar', 'Assistant Professor', 'M.Com., SET', 'Insurance & Treasury', 180, 169, 7, 0, 'CL: 5, ML: 2', 16, 5, 120, 110, 91.5, 1, 1, 'Active', 'SY BBI Class Mentor'],
+      ['BAF', 'FAC-BAF-01', 'Prof. D. Shetty', 'Assistant Professor', 'CA, M.Com.', 'Direct & Indirect Tax', 180, 175, 3, 0, 'CL: 3', 19, 8, 125, 121, 96.0, 3, 2, 'Active', 'GST & Tally Lab Coordinator'],
+      ['BAF', 'FAC-BAF-02', 'Prof. M. Parab', 'Assistant Professor', 'M.Com., NET', 'Financial Auditing', 180, 167, 8, 1, 'CL: 4, ML: 4', 17, 6, 125, 114, 89.5, 2, 2, 'Active', '1 Leave request pending'],
+      ['BMS', 'FAC-BMS-01', 'Prof. K. Sawant', 'Assistant Professor', 'MMS, NET', 'Marketing & Strategy', 180, 172, 5, 0, 'CL: 3, EL: 2', 18, 7, 120, 114, 93.5, 2, 3, 'Active', 'BMS Placement Liaison'],
+      ['BMS', 'FAC-BMS-02', 'Prof. R. Gokhale', 'Assistant Professor', 'MBA (HR)', 'Organizational Behaviour', 180, 170, 6, 0, 'CL: 4, ML: 2', 16, 6, 120, 112, 92.0, 2, 2, 'Active', 'Case-Study Club Advisor'],
+      ['BAMMC', 'FAC-MMC-01', 'Prof. A. Patwardhan', 'Assistant Professor', 'M.A. (Mass Comm)', 'Journalism & Media Law', 180, 173, 5, 0, 'CL: 3, ML: 2', 16, 7, 115, 110, 94.0, 2, 2, 'Active', 'Media Studio In-Charge'],
+      ['BAMMC', 'FAC-MMC-02', 'Prof. S. Salvi', 'Assistant Professor', 'M.A. (Film & TV)', 'Digital Production & PR', 180, 165, 9, 1, 'CL: 5, ML: 4', 15, 5, 115, 104, 89.0, 1, 2, 'Active', '1 Leave request pending'],
+    ];
+    for (const f of facRows) {
+      const dId = deptMap[f[0]];
+      if (dId) {
+        insFac.run(dId, f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13], f[14], f[15], f[16], f[17], f[18], f[19]);
+      }
+    }
+  }
 }
 
 function seedCoreFramework() {

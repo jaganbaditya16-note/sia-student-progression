@@ -102,4 +102,5 @@ export type NavSection =
   | 'iqac-reports'
   | 'interventions'
   | 'import-export'
-  | 'administration';
+  | 'administration'
+  | 'department-mentors';

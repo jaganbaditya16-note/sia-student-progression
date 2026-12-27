@@ -18,10 +18,12 @@ import { IqacReportsView } from './components/IqacReportsView';
 import { InterventionMentoringView } from './components/InterventionMentoringView';
 import { ImportExportView } from './components/ImportExportView';
 import { AdministrationView } from './components/AdministrationView';
+import { DepartmentMentorsView } from './components/DepartmentMentorsView';
 
 const SIDEBAR_ITEMS: Array<{ id: NavSection; label: string; icon: React.FC<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'students', label: 'Student Management', icon: Users },
+  { id: 'department-mentors', label: 'Department Mentors', icon: ShieldCheck },
   { id: 'academic-progression', label: 'Academic Progression', icon: TrendingUp },
   { id: 'eight-dimension', label: 'Eight-Dimension Assessment', icon: Layers },
   { id: 'technical-skills', label: 'Technical Skills', icon: Cpu },
@@ -203,6 +205,7 @@ export function App() {
         <main className="flex-1 p-4 lg:p-7 max-w-[1440px] w-full mx-auto">
           {activeNav === 'dashboard' && <RoleDashboards user={user} meta={meta} onNavigate={setActiveNav} />}
           {activeNav === 'students' && <StudentManagementView meta={meta} />}
+          {activeNav === 'department-mentors' && <DepartmentMentorsView user={user} meta={meta} />}
           {activeNav === 'academic-progression' && <AcademicProgressionView meta={meta} />}
           {activeNav === 'eight-dimension' && <EightDimensionView meta={meta} user={user} />}
           {(activeNav === 'technical-skills' ||

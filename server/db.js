@@ -470,6 +470,33 @@ function initSchema() {
       db.exec(`ALTER TABLE evidence_files ADD COLUMN ${col} ${def};`);
     }
   }
+
+  // Safe migrations for evaluator attribution (who updated skills, attendance, assessments)
+  const ensureCols = (table, cols) => {
+    const existing = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+    for (const [col, def] of cols) {
+      if (!existing.includes(col)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+      }
+    }
+  };
+  ensureCols('student_skills', [
+    ['updated_by_id', 'INTEGER'],
+    ['updated_by_name', 'TEXT'],
+    ['updated_by_role', 'TEXT'],
+    ['updated_at', 'TEXT'],
+    ['remarks', 'TEXT'],
+  ]);
+  ensureCols('attendance_records', [
+    ['updated_by_id', 'INTEGER'],
+    ['updated_by_name', 'TEXT'],
+    ['updated_by_role', 'TEXT'],
+    ['updated_at', 'TEXT'],
+  ]);
+  ensureCols('assessments', [
+    ['assessor_name', 'TEXT'],
+    ['assessor_role', 'TEXT'],
+  ]);
 }
 
 function logAudit({ user_id = null, username = 'system', role = 'System', action, entity_type, entity_id = null, details = null }) {

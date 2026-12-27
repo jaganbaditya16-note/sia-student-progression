@@ -17,8 +17,8 @@ export const ROLE_POLICIES: Record<string, RolePolicy> = {
     username: 'student',
     dashboardTitle: 'My Holistic Progression Dashboard',
     allowedNav: ['dashboard', 'personal-development', 'student-satisfaction', 'evidence'],
-    canSee: 'Own academic progression, 8-dimension scores, attendance, skills, projects & 16-step personal report.',
-    canChange: 'Submit own self-assessments (Soft Skills, Personal Dev, Satisfaction), add skills & upload own certificates.',
+    canSee: 'Own progression, mentor-evaluated skills & ratings, attendance/CGPA alerts, 16-step report & CV.',
+    canChange: 'Submit Student Satisfaction feedback & upload certificates for verification (cannot self-rate skills).',
   },
   'Faculty / Mentor': {
     role: 'Faculty / Mentor',

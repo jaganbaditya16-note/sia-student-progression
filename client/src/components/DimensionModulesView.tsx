@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Award, FlaskConical, Briefcase } from 'lucide-react';
 import { apiFetch } from '../api';
-import type { FrameworkMeta, Student } from '../types';
+import type { FrameworkMeta, Student, User } from '../types';
 import { EightDimensionView } from './EightDimensionView';
 
 interface Props {
   mode: 'cocurricular' | 'research' | 'career-readiness' | 'graduate-outcomes' | 'technical-skills' | 'soft-skills' | 'personal-development' | 'student-satisfaction';
   meta: FrameworkMeta;
+  user: User;
 }
 
-export const DimensionModulesView: React.FC<Props> = ({ mode, meta }) => {
+export const DimensionModulesView: React.FC<Props> = ({ mode, meta, user }) => {
   const [students, setStudents] = useState<Student[]>([]);
   const [rows, setRows] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
@@ -81,10 +82,10 @@ export const DimensionModulesView: React.FC<Props> = ({ mode, meta }) => {
     loadModuleData();
   }, [mode]);
 
-  if (mode === 'technical-skills') return <EightDimensionView meta={meta} initialDimension="B" />;
-  if (mode === 'soft-skills') return <EightDimensionView meta={meta} initialDimension="C" />;
-  if (mode === 'personal-development') return <EightDimensionView meta={meta} initialDimension="G" />;
-  if (mode === 'student-satisfaction') return <EightDimensionView meta={meta} initialDimension="H" />;
+  if (mode === 'technical-skills') return <EightDimensionView meta={meta} user={user} initialDimension="B" />;
+  if (mode === 'soft-skills') return <EightDimensionView meta={meta} user={user} initialDimension="C" />;
+  if (mode === 'personal-development') return <EightDimensionView meta={meta} user={user} initialDimension="G" />;
+  if (mode === 'student-satisfaction') return <EightDimensionView meta={meta} user={user} initialDimension="H" />;
 
   if (mode === 'cocurricular') {
     const handleSave = async (e: React.FormEvent) => {

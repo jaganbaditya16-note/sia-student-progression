@@ -204,7 +204,7 @@ export function App() {
           {activeNav === 'dashboard' && <RoleDashboards user={user} meta={meta} onNavigate={setActiveNav} />}
           {activeNav === 'students' && <StudentManagementView meta={meta} />}
           {activeNav === 'academic-progression' && <AcademicProgressionView meta={meta} />}
-          {activeNav === 'eight-dimension' && <EightDimensionView meta={meta} />}
+          {activeNav === 'eight-dimension' && <EightDimensionView meta={meta} user={user} />}
           {(activeNav === 'technical-skills' ||
             activeNav === 'soft-skills' ||
             activeNav === 'cocurricular' ||
@@ -213,7 +213,7 @@ export function App() {
             activeNav === 'personal-development' ||
             activeNav === 'student-satisfaction' ||
             activeNav === 'graduate-outcomes') && (
-            <DimensionModulesView mode={activeNav} meta={meta} />
+            <DimensionModulesView mode={activeNav} meta={meta} user={user} />
           )}
           {activeNav === 'evidence' && <EvidenceRepositoryView meta={meta} user={user} />}
           {activeNav === 'iqac-reports' && <IqacReportsView meta={meta} />}

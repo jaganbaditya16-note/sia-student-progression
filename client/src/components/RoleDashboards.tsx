@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  GraduationCap, FileText, Plus, Server, Database, ShieldCheck,
+  GraduationCap, FileText, Server, Database, ShieldCheck,
   AlertTriangle, Upload, ClipboardCheck, BookOpen, Award,
 } from 'lucide-react';
 import {
@@ -26,10 +26,6 @@ export const RoleDashboards: React.FC<Props> = ({ user, meta, onNavigate }) => {
 
   // Student-specific state
   const [myProfile, setMyProfile] = useState<any>(null);
-  const [skillName, setSkillName] = useState('');
-  const [skillPct, setSkillPct] = useState('75');
-  const [skillGroup, setSkillGroup] = useState('Technical');
-  const [skillMsg, setSkillMsg] = useState('');
 
   // Developer-specific state
   const [sysStats, setSysStats] = useState<any>(null);
@@ -71,27 +67,21 @@ export const RoleDashboards: React.FC<Props> = ({ user, meta, onNavigate }) => {
 
     const st = myProfile?.student;
     const dims = myProfile?.dimensions || [];
+    const attendance = myProfile?.attendance_records || [];
+    const prog = myProfile?.academic_progression || [];
+    const skills = myProfile?.student_skills || [];
+
+    const avgAttendance = attendance.length
+      ? Math.round((attendance.reduce((s: number, a: any) => s + (a.overall_pct || 0), 0) / attendance.length) * 10) / 10
+      : null;
+    const latestCgpa = [...prog].reverse().find((p: any) => p.cgpa !== null)?.cgpa ?? null;
+    const totalBacklogs = prog.reduce((s: number, p: any) => s + (p.backlog_count || 0), 0);
+
     const radarData = dims.map((d: any) => ({
       dim: `${d.code}: ${d.short_name}`,
       Entry: d.entry_score ?? 0,
       Exit: d.exit_score ?? d.periodic_score ?? 0,
     }));
-
-    const handleAddSkill = async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!user.student_id || !skillName.trim()) return;
-      await apiFetch(`/api/students/${user.student_id}/skills`, {
-        method: 'POST',
-        body: JSON.stringify({
-          skill_name: skillName.trim(),
-          skill_group: skillGroup,
-          proficiency_pct: Number(skillPct),
-          evidence_type: 'self_declared',
-        }),
-      });
-      setSkillName('');
-      setSkillMsg('Skill added to your holistic profile.');
-    };
 
     return (
       <div className="space-y-6">
@@ -120,27 +110,71 @@ export const RoleDashboards: React.FC<Props> = ({ user, meta, onNavigate }) => {
               onClick={() => onNavigate('personal-development')}
               className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium cursor-pointer"
             >
-              Submit Self-Assessment
+              Skills, Attendance &amp; Alerts
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        {/* Red / Amber Early Warning Banners */}
+        {((avgAttendance !== null && avgAttendance < 75) || (latestCgpa !== null && latestCgpa < 6.0) || totalBacklogs > 0) && (
+          <div className={`rounded-xl border p-4 text-xs space-y-1.5 ${
+            (avgAttendance !== null && avgAttendance < 65) || (latestCgpa !== null && latestCgpa < 5.0) || totalBacklogs >= 2
+              ? 'bg-rose-50 border-rose-300 text-rose-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}>
+            <div className="font-bold flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4" /> Action Needed on Your Progression Profile
+            </div>
+            {avgAttendance !== null && avgAttendance < 75 && (
+              <div>• <strong>Low Attendance ({avgAttendance}%):</strong> Below 75% minimum requirement. Attend upcoming lectures/labs and meet your Mentor.</div>
+            )}
+            {latestCgpa !== null && latestCgpa < 6.0 && (
+              <div>• <strong>Low CGPA ({latestCgpa} / 10):</strong> Schedule a remedial study plan with your Mentor/HOD to strengthen core subjects.</div>
+            )}
+            {totalBacklogs > 0 && (
+              <div>• <strong>Active Backlogs ({totalBacklogs}):</strong> Attend remedial sessions for timely ATKT clearance.</div>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <div className="text-xs text-slate-500">Holistic Index</div>
             <div className="text-2xl font-bold text-[#0f2744] mt-1">{myProfile?.holistic_index ?? 'N/A'}%</div>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500">Semesters Recorded</div>
-            <div className="text-2xl font-bold text-[#0f2744] mt-1">{myProfile?.academic_progression?.length ?? 0}</div>
+          <div className={`rounded-xl border p-4 ${
+            avgAttendance !== null && avgAttendance < 65 ? 'bg-rose-50 border-rose-300' :
+            avgAttendance !== null && avgAttendance < 75 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'
+          }`}>
+            <div className="text-xs text-slate-500">Attendance Avg</div>
+            <div className={`text-2xl font-bold mt-1 ${
+              avgAttendance !== null && avgAttendance < 65 ? 'text-rose-700' :
+              avgAttendance !== null && avgAttendance < 75 ? 'text-amber-700' : 'text-[#0f2744]'
+            }`}>
+              {avgAttendance !== null ? `${avgAttendance}%` : 'N/A'}
+            </div>
+          </div>
+          <div className={`rounded-xl border p-4 ${
+            latestCgpa !== null && latestCgpa < 5.0 ? 'bg-rose-50 border-rose-300' :
+            latestCgpa !== null && latestCgpa < 6.0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'
+          }`}>
+            <div className="text-xs text-slate-500">Latest CGPA</div>
+            <div className={`text-2xl font-bold mt-1 ${
+              latestCgpa !== null && latestCgpa < 5.0 ? 'text-rose-700' :
+              latestCgpa !== null && latestCgpa < 6.0 ? 'text-amber-700' : 'text-[#0f2744]'
+            }`}>
+              {latestCgpa ?? 'N/A'}
+            </div>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500">Co-curricular Activities</div>
-            <div className="text-2xl font-bold text-[#0f2744] mt-1">{myProfile?.cocurricular_activities?.length ?? 0}</div>
+            <div className="text-xs text-slate-500">Evaluated Skills</div>
+            <div className="text-2xl font-bold text-[#0f2744] mt-1">{skills.length}</div>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500">Projects &amp; Research</div>
-            <div className="text-2xl font-bold text-[#0f2744] mt-1">{myProfile?.research_projects?.length ?? 0}</div>
+            <div className="text-xs text-slate-500">Projects &amp; Events</div>
+            <div className="text-2xl font-bold text-[#0f2744] mt-1">
+              {(myProfile?.research_projects?.length ?? 0) + (myProfile?.cocurricular_activities?.length ?? 0)}
+            </div>
           </div>
         </div>
 
@@ -163,42 +197,38 @@ export const RoleDashboards: React.FC<Props> = ({ user, meta, onNavigate }) => {
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-            <h3 className="text-sm font-bold text-[#0f2744] flex items-center gap-2">
-              <Award className="w-4 h-4 text-[#c9a227]" /> Add My Technical / Professional Skill
-            </h3>
-            <p className="text-xs text-slate-500">
-              You can update your own skills, submit Self-Assessments (Personal Development &amp; Satisfaction), and upload certificates in Evidence Repository.
-            </p>
-            {skillMsg && <div className="p-2 rounded bg-emerald-50 text-emerald-800 text-xs">{skillMsg}</div>}
-            <form onSubmit={handleAddSkill} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <input
-                type="text"
-                placeholder="Skill (e.g., Python, Tally, Public Speaking)"
-                value={skillName}
-                onChange={e => setSkillName(e.target.value)}
-                className="px-3 py-2 border border-slate-300 rounded-lg sm:col-span-2"
-                required
-              />
-              <select value={skillGroup} onChange={e => setSkillGroup(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                <option value="Technical">Technical</option>
-                <option value="Domain">Domain</option>
-                <option value="Tools">Tools</option>
-                <option value="Professional">Professional</option>
-              </select>
-              <input
-                type="number"
-                min={1}
-                max={100}
-                value={skillPct}
-                onChange={e => setSkillPct(e.target.value)}
-                placeholder="Proficiency %"
-                className="px-3 py-2 border border-slate-300 rounded-lg"
-                required
-              />
-              <button type="submit" className="sm:col-span-2 px-4 py-2 rounded-lg bg-[#0f2744] text-white font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                <Plus className="w-4 h-4" /> Add Skill to My Profile
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#0f2744] flex items-center gap-2">
+                <Award className="w-4 h-4 text-[#c9a227]" /> Mentor-Evaluated Skills (Read-Only)
+              </h3>
+              <button onClick={() => onNavigate('personal-development')} className="text-xs text-[#0f2744] underline cursor-pointer">
+                View Full Guidance →
               </button>
-            </form>
+            </div>
+            <p className="text-xs text-slate-500">
+              Skills and Personal Development ratings are updated by your Faculty Mentor and HOD.
+            </p>
+            <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
+              {skills.length === 0 ? (
+                <p className="text-slate-400">No skill evaluations recorded yet.</p>
+              ) : skills.map((sk: any) => (
+                <div key={sk.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[#0f2744]">{sk.skill_name} ({sk.skill_group})</div>
+                    <div className="text-[11px] text-slate-500">
+                      Evaluated by {sk.updated_by_name || 'Faculty'}
+                      {sk.proficiency_pct < 65 && ' • Action: Practice & complete guided mini-project'}
+                    </div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full font-bold shrink-0 ${
+                    sk.proficiency_pct < 50 ? 'bg-rose-100 text-rose-800' :
+                    sk.proficiency_pct < 70 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                  }`}>
+                    {sk.proficiency_pct}%
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -447,3 +447,69 @@ test('20. Multi-level Document Verification (Teacher->HOD->Principal & MU Coordi
   assert.equal(nssPrin.data.verification_status, 'Approved');
   assert.equal(nssPrin.data.is_public_approved, 1);
 });
+
+test('21. Student Self-Scoring Blocked & Mentor/HOD Attribution + Attendance Alerts', async () => {
+  const stLogin = await req('POST', '/api/auth/login', { username: 'student', password: 'Sia@2026' }, null);
+  const stToken = stLogin.data.token;
+  const stId = stLogin.data.user.student_id;
+
+  const mentorLogin = await req('POST', '/api/auth/login', { username: 'mentor_it', password: 'Sia@2026' }, null);
+  const mentorToken = mentorLogin.data.token;
+
+  // Student CANNOT rate their own skills (403)
+  const selfSkill = await req('POST', `/api/students/${stId}/skills`, {
+    skill_name: 'Self Rated Python',
+    proficiency_pct: 99,
+  }, stToken);
+  assert.equal(selfSkill.status, 403);
+
+  // Student CANNOT score Dimension G (Personal Development) even as Self (403)
+  const paramsG = await req('GET', '/api/meta/parameters?dimension_code=G', null, stToken);
+  const selfDimG = await req('POST', '/api/assessments/bulk', {
+    student_id: stId,
+    dimension_code: 'G',
+    academic_year: '2026-27',
+    stage: 'Periodic',
+    assessor_type: 'Self',
+    scores: [{ parameter_id: paramsG.data[0].id, score: 5 }],
+  }, stToken);
+  assert.equal(selfDimG.status, 403);
+
+  // Student CAN submit Dimension H (Student Satisfaction)
+  const paramsH = await req('GET', '/api/meta/parameters?dimension_code=H', null, stToken);
+  const selfDimH = await req('POST', '/api/assessments/bulk', {
+    student_id: stId,
+    dimension_code: 'H',
+    academic_year: '2026-27',
+    stage: 'Periodic',
+    assessor_type: 'Self',
+    scores: [{ parameter_id: paramsH.data[0].id, score: 4 }],
+  }, stToken);
+  assert.equal(selfDimH.status, 201);
+
+  // Mentor CAN rate skill & update attendance with attribution
+  const mentorSkill = await req('POST', `/api/students/${stId}/skills`, {
+    skill_name: 'Cloud Deployment',
+    skill_group: 'Tools',
+    proficiency_pct: 55,
+    remarks: 'Needs Docker practice',
+  }, mentorToken);
+  assert.equal(mentorSkill.status, 201);
+  assert.ok(mentorSkill.data.updated_by_name.includes('Sharma'));
+
+  const mentorAtt = await req('POST', `/api/students/${stId}/attendance`, {
+    academic_year: '2026-27',
+    semester: 6,
+    overall_pct: 62,
+  }, mentorToken);
+  assert.equal(mentorAtt.status, 200);
+
+  // Profile reflects evaluator attribution, skills & attendance
+  const prof = await req('GET', `/api/students/${stId}/profile`, null, stToken);
+  assert.equal(prof.status, 200);
+  const ratedSkill = prof.data.student_skills.find(s => s.skill_name === 'Cloud Deployment');
+  assert.ok(ratedSkill);
+  assert.equal(ratedSkill.proficiency_pct, 55);
+  assert.ok(ratedSkill.updated_by_name.includes('Sharma'));
+  assert.ok(prof.data.attendance_records.some(a => a.semester === 6 && a.overall_pct === 62));
+});

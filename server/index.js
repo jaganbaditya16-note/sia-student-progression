@@ -372,6 +372,19 @@ app.get('/api/students/:id/profile', requireAuth, (req, res) => {
   const career = db.prepare('SELECT * FROM career_outcomes WHERE student_id = ? ORDER BY academic_year DESC').all(id);
   const evidence = db.prepare('SELECT * FROM evidence_files WHERE student_id = ? AND is_public_approved = 1 ORDER BY uploaded_at DESC').all(id);
   const interventions = db.prepare('SELECT * FROM interventions WHERE student_id = ? ORDER BY intervention_date DESC').all(id);
+  const attendance = db.prepare('SELECT * FROM attendance_records WHERE student_id = ? ORDER BY academic_year DESC, semester DESC').all(id);
+  const skills = db.prepare('SELECT * FROM student_skills WHERE student_id = ? ORDER BY proficiency_pct DESC').all(id);
+  const assessmentLog = db.prepare(`
+    SELECT a.id, a.dimension_code, dp.parameter_name, a.stage, a.academic_year, a.score, a.is_na,
+           a.assessor_type, COALESCE(a.assessor_name, u.full_name, 'Institutional Faculty') as assessor_name,
+           COALESCE(a.assessor_role, u.role, a.assessor_type) as assessor_role, a.remarks, a.assessed_at
+    FROM assessments a
+    JOIN dimension_parameters dp ON a.parameter_id = dp.id
+    LEFT JOIN users u ON a.assessor_id = u.id
+    WHERE a.student_id = ?
+    ORDER BY a.assessed_at DESC
+    LIMIT 60
+  `).all(id);
 
   res.json({
     ...holistic,
@@ -381,6 +394,9 @@ app.get('/api/students/:id/profile', requireAuth, (req, res) => {
     career_outcomes: career,
     evidence_files: evidence,
     interventions,
+    attendance_records: attendance,
+    student_skills: skills,
+    assessment_log: assessmentLog,
   });
 });
 
@@ -530,33 +546,74 @@ app.post('/api/students/:id/subjects', requireAuth, (req, res) => {
   res.status(201).json({ id: Number(r.lastInsertRowid) });
 });
 
-app.post('/api/students/:id/attendance', requireAuth, (req, res) => {
+app.post('/api/students/:id/attendance', requireAuth, requireRole('Administrator', 'Principal', 'IQAC Coordinator', 'Examination Committee', 'HOD / Department Coordinator', 'Faculty / Mentor', 'Data Entry Operator'), (req, res) => {
   const sid = Number(req.params.id);
+  if (!canAccessStudent(req.user, sid)) {
+    return res.status(403).json({ error: 'Access denied: cannot update attendance outside your department' });
+  }
   const { academic_year, semester, overall_pct, theory_pct = null, practical_pct = null, shortage_flag = 0, detention_flag = 0 } = req.body || {};
   if (!academic_year || !semester || overall_pct === undefined) {
     return res.status(400).json({ error: 'academic_year, semester, and overall_pct are required' });
   }
+  const pct = Number(overall_pct);
+  const autoShortage = pct < 75 ? 1 : (shortage_flag ? 1 : 0);
+  const now = new Date().toISOString();
   db.prepare(`
-    INSERT INTO attendance_records (student_id, academic_year, semester, overall_pct, theory_pct, practical_pct, shortage_flag, detention_flag, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+    INSERT INTO attendance_records (student_id, academic_year, semester, overall_pct, theory_pct, practical_pct, shortage_flag, detention_flag, updated_by_id, updated_by_name, updated_by_role, updated_at, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
     ON CONFLICT(student_id, academic_year, semester) DO UPDATE SET
       overall_pct = excluded.overall_pct, theory_pct = excluded.theory_pct, practical_pct = excluded.practical_pct,
-      shortage_flag = excluded.shortage_flag, detention_flag = excluded.detention_flag
-  `).run(sid, academic_year, Number(semester), Number(overall_pct), theory_pct, practical_pct, shortage_flag ? 1 : 0, detention_flag ? 1 : 0);
-  res.json({ ok: true });
+      shortage_flag = excluded.shortage_flag, detention_flag = excluded.detention_flag,
+      updated_by_id = excluded.updated_by_id, updated_by_name = excluded.updated_by_name,
+      updated_by_role = excluded.updated_by_role, updated_at = excluded.updated_at
+  `).run(sid, academic_year, Number(semester), pct, theory_pct, practical_pct, autoShortage, detention_flag ? 1 : 0, req.user.id, req.user.full_name, req.user.role, now);
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'UPDATE_ATTENDANCE', entity_type: 'attendance_records', entity_id: sid, details: { academic_year, semester, overall_pct: pct } });
+  res.json({ ok: true, updated_by_name: req.user.full_name, updated_at: now });
 });
 
-app.post('/api/students/:id/skills', requireAuth, (req, res) => {
+app.post('/api/students/:id/skills', requireAuth, requireRole('Administrator', 'IQAC Coordinator', 'HOD / Department Coordinator', 'Faculty / Mentor'), (req, res) => {
   const sid = Number(req.params.id);
-  const { skill_name, skill_group = 'Technical', proficiency_pct, evidence_type = 'self_declared', evidence_details = '', target_role = '' } = req.body || {};
+  if (!canAccessStudent(req.user, sid)) {
+    return res.status(403).json({ error: 'Access denied: cannot rate skills outside your department' });
+  }
+  const { skill_name, skill_group = 'Technical', proficiency_pct, evidence_type = 'faculty_evaluated', evidence_details = '', target_role = '', remarks = '' } = req.body || {};
   if (!skill_name || proficiency_pct === undefined) {
     return res.status(400).json({ error: 'skill_name and proficiency_pct are required' });
   }
+  const now = new Date().toISOString();
   const r = db.prepare(`
-    INSERT INTO student_skills (student_id, skill_name, skill_group, proficiency_pct, evidence_type, evidence_details, target_role, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-  `).run(sid, skill_name, skill_group, Number(proficiency_pct), evidence_type, evidence_details, target_role);
-  res.status(201).json({ id: Number(r.lastInsertRowid) });
+    INSERT INTO student_skills (student_id, skill_name, skill_group, proficiency_pct, evidence_type, evidence_details, target_role, remarks, updated_by_id, updated_by_name, updated_by_role, updated_at, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+  `).run(sid, skill_name, skill_group, Number(proficiency_pct), evidence_type, evidence_details, target_role, remarks, req.user.id, req.user.full_name, req.user.role, now);
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'RATE_SKILL', entity_type: 'student_skills', entity_id: sid, details: { skill_name, proficiency_pct } });
+  res.status(201).json({ id: Number(r.lastInsertRowid), updated_by_name: req.user.full_name, updated_at: now });
+});
+
+app.put('/api/students/:id/skills/:skillId', requireAuth, requireRole('Administrator', 'IQAC Coordinator', 'HOD / Department Coordinator', 'Faculty / Mentor'), (req, res) => {
+  const sid = Number(req.params.id);
+  const skillId = Number(req.params.skillId);
+  if (!canAccessStudent(req.user, sid)) {
+    return res.status(403).json({ error: 'Access denied: cannot update skills outside your department' });
+  }
+  const { proficiency_pct, evidence_type, evidence_details, remarks } = req.body || {};
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE student_skills
+    SET proficiency_pct = COALESCE(?, proficiency_pct),
+        evidence_type = COALESCE(?, evidence_type),
+        evidence_details = COALESCE(?, evidence_details),
+        remarks = COALESCE(?, remarks),
+        updated_by_id = ?, updated_by_name = ?, updated_by_role = ?, updated_at = ?
+    WHERE id = ? AND student_id = ?
+  `).run(
+    proficiency_pct !== undefined ? Number(proficiency_pct) : null,
+    evidence_type ?? null,
+    evidence_details ?? null,
+    remarks ?? null,
+    req.user.id, req.user.full_name, req.user.role, now, skillId, sid
+  );
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'UPDATE_SKILL', entity_type: 'student_skills', entity_id: sid, details: { skillId, proficiency_pct } });
+  res.json({ ok: true, updated_by_name: req.user.full_name, updated_at: now });
 });
 
 // ==================== HISTORICAL ACADEMIC PROGRESSION ====================
@@ -687,33 +744,33 @@ app.post('/api/assessments/bulk', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'Access denied: cannot assess students outside your scope' });
   }
   if (req.user.role === 'Student') {
-    if (assessor_type !== 'Self' || !['C', 'G', 'H'].includes(dimension_code)) {
-      return res.status(403).json({ error: 'Students can only submit Self-Assessments for their own profile (Dimensions C, G, H)' });
+    if (assessor_type !== 'Self' || dimension_code !== 'H') {
+      return res.status(403).json({ error: 'Students cannot score their own skills or personal development. Only Mentors and HODs can evaluate Dimensions A-G.' });
     }
   }
   if (!student_id || !dimension_code || !academic_year || !stage || !Array.isArray(scores)) {
     return res.status(400).json({ error: 'student_id, dimension_code, academic_year, stage, and scores[] are required' });
   }
   const ins = db.prepare(`
-    INSERT INTO assessments (student_id, dimension_code, parameter_id, academic_year, semester, stage, assessor_type, assessor_id, score, is_na, remarks, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    INSERT INTO assessments (student_id, dimension_code, parameter_id, academic_year, semester, stage, assessor_type, assessor_id, assessor_name, assessor_role, score, is_na, remarks, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
   `);
   let saved = 0;
   for (const item of scores) {
     if (item.is_na) {
-      ins.run(Number(student_id), dimension_code, Number(item.parameter_id), academic_year, semester ? Number(semester) : null, stage, assessor_type, req.user.id, null, 1, item.remarks || null);
+      ins.run(Number(student_id), dimension_code, Number(item.parameter_id), academic_year, semester ? Number(semester) : null, stage, assessor_type, req.user.id, req.user.full_name, req.user.role, null, 1, item.remarks || null);
       saved++;
     } else if (item.score !== null && item.score !== undefined && item.score !== '') {
       const numScore = Number(item.score);
       if (numScore < 1 || numScore > 5) {
         return res.status(400).json({ error: 'Score must be between 1 and 5 or marked N/A' });
       }
-      ins.run(Number(student_id), dimension_code, Number(item.parameter_id), academic_year, semester ? Number(semester) : null, stage, assessor_type, req.user.id, numScore, 0, item.remarks || null);
+      ins.run(Number(student_id), dimension_code, Number(item.parameter_id), academic_year, semester ? Number(semester) : null, stage, assessor_type, req.user.id, req.user.full_name, req.user.role, numScore, 0, item.remarks || null);
       saved++;
     }
   }
-  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'RECORD_ASSESSMENT', entity_type: 'assessments', entity_id: student_id, details: { dimension_code, stage, saved } });
-  res.status(201).json({ ok: true, saved });
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'RECORD_ASSESSMENT', entity_type: 'assessments', entity_id: student_id, details: { dimension_code, stage, saved, assessor_name: req.user.full_name } });
+  res.status(201).json({ ok: true, saved, assessor_name: req.user.full_name });
 });
 
 // ==================== CO-CURRICULAR (DIM D) ====================

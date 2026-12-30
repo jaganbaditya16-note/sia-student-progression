@@ -150,10 +150,11 @@ app.post('/api/auth/users', requireAuth, requireRole('Administrator', 'HOD / Dep
 
 // ==================== METADATA, DIMENSIONS, WEIGHTS & PARAMETERS ====================
 app.get('/api/meta/framework', requireAuth, (req, res) => {
-  const departments = db.prepare('SELECT * FROM departments ORDER BY code').all();
+  const departments = db.prepare("SELECT * FROM departments WHERE code != 'JC' ORDER BY code").all();
   const programmes = db.prepare(`
     SELECT p.*, d.name as department_name, d.code as department_code
     FROM programmes p JOIN departments d ON p.department_id = d.id
+    WHERE p.level IN ('UG', 'PG') AND d.code != 'JC'
     ORDER BY p.level, p.code
   `).all();
   const dimensions = db.prepare('SELECT * FROM dimensions ORDER BY code').all();
@@ -249,6 +250,9 @@ app.get('/api/students', requireAuth, (req, res) => {
   if (req.user.role === 'Student') {
     where.push('s.id = ?');
     params.push(req.user.student_id || -1);
+  } else if (req.user.role === 'Activity Coordinator') {
+    where.push('s.cc_component = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
   }
   if (deptId) { where.push('s.department_id = ?'); params.push(deptId); }
   if (programme_id) { where.push('s.programme_id = ?'); params.push(Number(programme_id)); }
@@ -372,6 +376,19 @@ app.get('/api/students/:id/profile', requireAuth, (req, res) => {
   const career = db.prepare('SELECT * FROM career_outcomes WHERE student_id = ? ORDER BY academic_year DESC').all(id);
   const evidence = db.prepare('SELECT * FROM evidence_files WHERE student_id = ? AND is_public_approved = 1 ORDER BY uploaded_at DESC').all(id);
   const interventions = db.prepare('SELECT * FROM interventions WHERE student_id = ? ORDER BY intervention_date DESC').all(id);
+  const attendance = db.prepare('SELECT * FROM attendance_records WHERE student_id = ? ORDER BY academic_year DESC, semester DESC').all(id);
+  const skills = db.prepare('SELECT * FROM student_skills WHERE student_id = ? ORDER BY proficiency_pct DESC').all(id);
+  const assessmentLog = db.prepare(`
+    SELECT a.id, a.dimension_code, dp.parameter_name, a.stage, a.academic_year, a.score, a.is_na,
+           a.assessor_type, COALESCE(a.assessor_name, u.full_name, 'Institutional Faculty') as assessor_name,
+           COALESCE(a.assessor_role, u.role, a.assessor_type) as assessor_role, a.remarks, a.assessed_at
+    FROM assessments a
+    JOIN dimension_parameters dp ON a.parameter_id = dp.id
+    LEFT JOIN users u ON a.assessor_id = u.id
+    WHERE a.student_id = ?
+    ORDER BY a.assessed_at DESC
+    LIMIT 60
+  `).all(id);
 
   res.json({
     ...holistic,
@@ -381,6 +398,9 @@ app.get('/api/students/:id/profile', requireAuth, (req, res) => {
     career_outcomes: career,
     evidence_files: evidence,
     interventions,
+    attendance_records: attendance,
+    student_skills: skills,
+    assessment_log: assessmentLog,
   });
 });
 
@@ -530,33 +550,74 @@ app.post('/api/students/:id/subjects', requireAuth, (req, res) => {
   res.status(201).json({ id: Number(r.lastInsertRowid) });
 });
 
-app.post('/api/students/:id/attendance', requireAuth, (req, res) => {
+app.post('/api/students/:id/attendance', requireAuth, requireRole('Administrator', 'Principal', 'IQAC Coordinator', 'Examination Committee', 'HOD / Department Coordinator', 'Faculty / Mentor', 'Data Entry Operator'), (req, res) => {
   const sid = Number(req.params.id);
+  if (!canAccessStudent(req.user, sid)) {
+    return res.status(403).json({ error: 'Access denied: cannot update attendance outside your department' });
+  }
   const { academic_year, semester, overall_pct, theory_pct = null, practical_pct = null, shortage_flag = 0, detention_flag = 0 } = req.body || {};
   if (!academic_year || !semester || overall_pct === undefined) {
     return res.status(400).json({ error: 'academic_year, semester, and overall_pct are required' });
   }
+  const pct = Number(overall_pct);
+  const autoShortage = pct < 75 ? 1 : (shortage_flag ? 1 : 0);
+  const now = new Date().toISOString();
   db.prepare(`
-    INSERT INTO attendance_records (student_id, academic_year, semester, overall_pct, theory_pct, practical_pct, shortage_flag, detention_flag, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+    INSERT INTO attendance_records (student_id, academic_year, semester, overall_pct, theory_pct, practical_pct, shortage_flag, detention_flag, updated_by_id, updated_by_name, updated_by_role, updated_at, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
     ON CONFLICT(student_id, academic_year, semester) DO UPDATE SET
       overall_pct = excluded.overall_pct, theory_pct = excluded.theory_pct, practical_pct = excluded.practical_pct,
-      shortage_flag = excluded.shortage_flag, detention_flag = excluded.detention_flag
-  `).run(sid, academic_year, Number(semester), Number(overall_pct), theory_pct, practical_pct, shortage_flag ? 1 : 0, detention_flag ? 1 : 0);
-  res.json({ ok: true });
+      shortage_flag = excluded.shortage_flag, detention_flag = excluded.detention_flag,
+      updated_by_id = excluded.updated_by_id, updated_by_name = excluded.updated_by_name,
+      updated_by_role = excluded.updated_by_role, updated_at = excluded.updated_at
+  `).run(sid, academic_year, Number(semester), pct, theory_pct, practical_pct, autoShortage, detention_flag ? 1 : 0, req.user.id, req.user.full_name, req.user.role, now);
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'UPDATE_ATTENDANCE', entity_type: 'attendance_records', entity_id: sid, details: { academic_year, semester, overall_pct: pct } });
+  res.json({ ok: true, updated_by_name: req.user.full_name, updated_at: now });
 });
 
-app.post('/api/students/:id/skills', requireAuth, (req, res) => {
+app.post('/api/students/:id/skills', requireAuth, requireRole('Administrator', 'IQAC Coordinator', 'HOD / Department Coordinator', 'Faculty / Mentor'), (req, res) => {
   const sid = Number(req.params.id);
-  const { skill_name, skill_group = 'Technical', proficiency_pct, evidence_type = 'self_declared', evidence_details = '', target_role = '' } = req.body || {};
+  if (!canAccessStudent(req.user, sid)) {
+    return res.status(403).json({ error: 'Access denied: cannot rate skills outside your department' });
+  }
+  const { skill_name, skill_group = 'Technical', proficiency_pct, evidence_type = 'faculty_evaluated', evidence_details = '', target_role = '', remarks = '' } = req.body || {};
   if (!skill_name || proficiency_pct === undefined) {
     return res.status(400).json({ error: 'skill_name and proficiency_pct are required' });
   }
+  const now = new Date().toISOString();
   const r = db.prepare(`
-    INSERT INTO student_skills (student_id, skill_name, skill_group, proficiency_pct, evidence_type, evidence_details, target_role, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-  `).run(sid, skill_name, skill_group, Number(proficiency_pct), evidence_type, evidence_details, target_role);
-  res.status(201).json({ id: Number(r.lastInsertRowid) });
+    INSERT INTO student_skills (student_id, skill_name, skill_group, proficiency_pct, evidence_type, evidence_details, target_role, remarks, updated_by_id, updated_by_name, updated_by_role, updated_at, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+  `).run(sid, skill_name, skill_group, Number(proficiency_pct), evidence_type, evidence_details, target_role, remarks, req.user.id, req.user.full_name, req.user.role, now);
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'RATE_SKILL', entity_type: 'student_skills', entity_id: sid, details: { skill_name, proficiency_pct } });
+  res.status(201).json({ id: Number(r.lastInsertRowid), updated_by_name: req.user.full_name, updated_at: now });
+});
+
+app.put('/api/students/:id/skills/:skillId', requireAuth, requireRole('Administrator', 'IQAC Coordinator', 'HOD / Department Coordinator', 'Faculty / Mentor'), (req, res) => {
+  const sid = Number(req.params.id);
+  const skillId = Number(req.params.skillId);
+  if (!canAccessStudent(req.user, sid)) {
+    return res.status(403).json({ error: 'Access denied: cannot update skills outside your department' });
+  }
+  const { proficiency_pct, evidence_type, evidence_details, remarks } = req.body || {};
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE student_skills
+    SET proficiency_pct = COALESCE(?, proficiency_pct),
+        evidence_type = COALESCE(?, evidence_type),
+        evidence_details = COALESCE(?, evidence_details),
+        remarks = COALESCE(?, remarks),
+        updated_by_id = ?, updated_by_name = ?, updated_by_role = ?, updated_at = ?
+    WHERE id = ? AND student_id = ?
+  `).run(
+    proficiency_pct !== undefined ? Number(proficiency_pct) : null,
+    evidence_type ?? null,
+    evidence_details ?? null,
+    remarks ?? null,
+    req.user.id, req.user.full_name, req.user.role, now, skillId, sid
+  );
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'UPDATE_SKILL', entity_type: 'student_skills', entity_id: sid, details: { skillId, proficiency_pct } });
+  res.json({ ok: true, updated_by_name: req.user.full_name, updated_at: now });
 });
 
 // ==================== HISTORICAL ACADEMIC PROGRESSION ====================
@@ -568,6 +629,9 @@ app.get('/api/progression', requireAuth, (req, res) => {
   if (req.user.role === 'Student') {
     where.push('s.id = ?');
     params.push(req.user.student_id || -1);
+  } else if (req.user.role === 'Activity Coordinator') {
+    where.push('s.cc_component = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
   }
   if (deptId) { where.push('s.department_id = ?'); params.push(deptId); }
   if (student_id) { where.push('ap.student_id = ?'); params.push(Number(student_id)); }
@@ -665,13 +729,20 @@ app.get('/api/assessments', requireAuth, (req, res) => {
   const { student_id, dimension_code, stage, academic_year } = req.query;
   const where = [];
   const params = [];
+  if (req.user.role === 'Student') {
+    where.push('a.student_id = ?');
+    params.push(req.user.student_id || -1);
+  } else if (isDepartmentScopedRole(req.user.role) && req.user.department_id) {
+    where.push('s.department_id = ?');
+    params.push(req.user.department_id);
+  }
   if (student_id) { where.push('a.student_id = ?'); params.push(Number(student_id)); }
   if (dimension_code) { where.push('a.dimension_code = ?'); params.push(dimension_code); }
   if (stage) { where.push('a.stage = ?'); params.push(stage); }
   if (academic_year) { where.push('a.academic_year = ?'); params.push(academic_year); }
 
   const rows = db.prepare(`
-    SELECT a.*, s.student_code, s.full_name, dp.parameter_name, dp.parameter_key
+    SELECT a.*, s.student_code, s.full_name, s.department_id as student_department_id, dp.parameter_name, dp.parameter_key
     FROM assessments a
     JOIN students s ON a.student_id = s.id
     JOIN dimension_parameters dp ON a.parameter_id = dp.id
@@ -687,47 +758,110 @@ app.post('/api/assessments/bulk', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'Access denied: cannot assess students outside your scope' });
   }
   if (req.user.role === 'Student') {
-    if (assessor_type !== 'Self' || !['C', 'G', 'H'].includes(dimension_code)) {
-      return res.status(403).json({ error: 'Students can only submit Self-Assessments for their own profile (Dimensions C, G, H)' });
+    if (assessor_type !== 'Self' || dimension_code !== 'H') {
+      return res.status(403).json({ error: 'Students cannot score their own skills or personal development. Only Mentors and HODs can evaluate Dimensions A-G.' });
     }
+  } else if (dimension_code === 'H' && req.user.role !== 'Administrator') {
+    return res.status(403).json({ error: 'Student Satisfaction feedback (Dimension H) can only be submitted by students. Staff and HODs have read-only access (HODs may delete inappropriate entries).' });
   }
   if (!student_id || !dimension_code || !academic_year || !stage || !Array.isArray(scores)) {
     return res.status(400).json({ error: 'student_id, dimension_code, academic_year, stage, and scores[] are required' });
   }
   const ins = db.prepare(`
-    INSERT INTO assessments (student_id, dimension_code, parameter_id, academic_year, semester, stage, assessor_type, assessor_id, score, is_na, remarks, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    INSERT INTO assessments (student_id, dimension_code, parameter_id, academic_year, semester, stage, assessor_type, assessor_id, assessor_name, assessor_role, score, is_na, remarks, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
   `);
   let saved = 0;
   for (const item of scores) {
     if (item.is_na) {
-      ins.run(Number(student_id), dimension_code, Number(item.parameter_id), academic_year, semester ? Number(semester) : null, stage, assessor_type, req.user.id, null, 1, item.remarks || null);
+      ins.run(Number(student_id), dimension_code, Number(item.parameter_id), academic_year, semester ? Number(semester) : null, stage, assessor_type, req.user.id, req.user.full_name, req.user.role, null, 1, item.remarks || null);
       saved++;
     } else if (item.score !== null && item.score !== undefined && item.score !== '') {
       const numScore = Number(item.score);
       if (numScore < 1 || numScore > 5) {
         return res.status(400).json({ error: 'Score must be between 1 and 5 or marked N/A' });
       }
-      ins.run(Number(student_id), dimension_code, Number(item.parameter_id), academic_year, semester ? Number(semester) : null, stage, assessor_type, req.user.id, numScore, 0, item.remarks || null);
+      ins.run(Number(student_id), dimension_code, Number(item.parameter_id), academic_year, semester ? Number(semester) : null, stage, assessor_type, req.user.id, req.user.full_name, req.user.role, numScore, 0, item.remarks || null);
       saved++;
     }
   }
-  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'RECORD_ASSESSMENT', entity_type: 'assessments', entity_id: student_id, details: { dimension_code, stage, saved } });
-  res.status(201).json({ ok: true, saved });
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'RECORD_ASSESSMENT', entity_type: 'assessments', entity_id: student_id, details: { dimension_code, stage, saved, assessor_name: req.user.full_name } });
+  res.status(201).json({ ok: true, saved, assessor_name: req.user.full_name });
 });
 
-// ==================== CO-CURRICULAR (DIM D) ====================
+app.delete('/api/assessments/:id', requireAuth, requireRole('HOD / Department Coordinator', 'Administrator'), (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare(`
+    SELECT a.*, s.department_id as student_department_id
+    FROM assessments a JOIN students s ON a.student_id = s.id
+    WHERE a.id = ?
+  `).get(id);
+  if (!row) return res.status(404).json({ error: 'Feedback/assessment record not found' });
+  if (row.dimension_code !== 'H') {
+    return res.status(403).json({ error: 'Only Student Satisfaction (Dimension H) feedback entries can be deleted here' });
+  }
+  if (req.user.role === 'HOD / Department Coordinator' && Number(row.student_department_id) !== Number(req.user.department_id)) {
+    return res.status(403).json({ error: 'HODs can only delete feedback within their own department' });
+  }
+  db.prepare('DELETE FROM assessments WHERE id = ?').run(id);
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'DELETE_SATISFACTION_FEEDBACK', entity_type: 'assessments', entity_id: id, details: { student_id: row.student_id, parameter_id: row.parameter_id } });
+  res.json({ ok: true });
+});
+
+// ==================== CO-CURRICULAR (DIM D) & CC RISK TRACKING ====================
+app.get('/api/cocurricular/cc-status', requireAuth, (req, res) => {
+  const where = ["s.status = 'Active'"];
+  const params = [];
+  if (req.user.role === 'Student') {
+    where.push('s.id = ?');
+    params.push(req.user.student_id || -1);
+  } else if (req.user.role === 'Activity Coordinator') {
+    where.push('s.cc_component = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
+  } else if (isDepartmentScopedRole(req.user.role) && req.user.department_id) {
+    where.push('s.department_id = ?');
+    params.push(req.user.department_id);
+  }
+
+  const rows = db.prepare(`
+    SELECT s.id as student_id, s.student_code, s.full_name, p.code as programme_code,
+           d.name as department_name, s.current_year,
+           COALESCE(s.cc_component, 'Unassigned') as cc_component,
+           COALESCE(s.cc_required_activities, 3) as required_activities,
+           (SELECT COUNT(*) FROM cocurricular_activities ca WHERE ca.student_id = s.id) as completed_activities
+    FROM students s
+    JOIN programmes p ON s.programme_id = p.id
+    JOIN departments d ON s.department_id = d.id
+    WHERE ${where.join(' AND ')}
+    ORDER BY completed_activities ASC, s.student_code ASC
+  `).all(...params);
+
+  res.json(rows.map(r => ({
+    ...r,
+    at_risk: r.completed_activities < r.required_activities,
+    shortfall: Math.max(0, r.required_activities - r.completed_activities),
+  })));
+});
+
 app.get('/api/cocurricular', requireAuth, (req, res) => {
   const deptId = getEffectiveDeptFilter(req, req.query.department_id);
-  const where = deptId ? 'WHERE s.department_id = ?' : '';
+  const where = [];
+  const params = [];
+  if (req.user.role === 'Activity Coordinator') {
+    where.push('s.cc_component = ?');
+    params.push(req.user.coordinator_scope || '__NONE__');
+  } else if (deptId) {
+    where.push('s.department_id = ?');
+    params.push(deptId);
+  }
   const rows = db.prepare(`
-    SELECT ca.*, s.student_code, s.full_name, p.code as programme_code
+    SELECT ca.*, s.student_code, s.full_name, s.cc_component, p.code as programme_code
     FROM cocurricular_activities ca
     JOIN students s ON ca.student_id = s.id
     JOIN programmes p ON s.programme_id = p.id
-    ${where}
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY ca.activity_date DESC
-  `).all(...(deptId ? [deptId] : []));
+  `).all(...params);
   res.json(rows);
 });
 
@@ -991,6 +1125,108 @@ app.post('/api/evidence/:id/verify', requireAuth, (req, res) => {
 
   logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: `EVIDENCE_${action.toUpperCase()}`, entity_type: 'evidence_files', entity_id: id, details: { from: ev.verification_status, to: nextStatus } });
   res.json({ ok: true, id, verification_status: nextStatus, is_public_approved: nextStatus === 'Approved' ? 1 : 0 });
+});
+
+// ==================== HOD DEPARTMENT FACULTY & MENTORS MANAGEMENT ====================
+app.get('/api/faculty', requireAuth, (req, res) => {
+  if (req.user.role === 'Student' || req.user.role === 'Activity Coordinator') {
+    return res.status(403).json({ error: 'Access denied for faculty/mentor records' });
+  }
+  const deptId = getEffectiveDeptFilter(req, req.query.department_id);
+  const where = deptId ? 'WHERE f.department_id = ?' : '';
+  const rows = db.prepare(`
+    SELECT f.*, d.code as department_code, d.name as department_name,
+           ROUND((CAST(f.days_present AS REAL) / NULLIF(f.working_days, 0)) * 100, 1) as attendance_pct
+    FROM faculty_records f
+    JOIN departments d ON f.department_id = d.id
+    ${where}
+    ORDER BY d.code, f.designation DESC, f.full_name
+  `).all(...(deptId ? [deptId] : []));
+  res.json(rows);
+});
+
+app.post('/api/faculty', requireAuth, requireRole('Administrator', 'HOD / Department Coordinator'), (req, res) => {
+  const b = req.body || {};
+  const deptId = req.user.role === 'HOD / Department Coordinator'
+    ? Number(req.user.department_id)
+    : Number(b.department_id);
+
+  if (!deptId || !b.employee_code || !b.full_name) {
+    return res.status(400).json({ error: 'department_id, employee_code, and full_name are required' });
+  }
+  if (req.user.role === 'HOD / Department Coordinator' && b.department_id && Number(b.department_id) !== deptId) {
+    return res.status(403).json({ error: 'HODs can only add mentors within their own department' });
+  }
+  try {
+    const r = db.prepare(`
+      INSERT INTO faculty_records (
+        department_id, employee_code, full_name, designation, qualification, specialization,
+        working_days, days_present, leaves_taken, pending_leave_requests, leave_type_summary,
+        assigned_mentees_count, mentor_meetings_conducted, lectures_planned, lectures_taken,
+        syllabus_completion_pct, research_papers_count, fdp_attended_count, status, remarks, is_demo
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    `).run(
+      deptId, b.employee_code, b.full_name, b.designation || 'Assistant Professor',
+      b.qualification || null, b.specialization || null,
+      Number(b.working_days ?? 180), Number(b.days_present ?? 170), Number(b.leaves_taken ?? 0),
+      Number(b.pending_leave_requests ?? 0), b.leave_type_summary || 'CL: 0, ML: 0',
+      Number(b.assigned_mentees_count ?? 15), Number(b.mentor_meetings_conducted ?? 4),
+      Number(b.lectures_planned ?? 120), Number(b.lectures_taken ?? 110),
+      Number(b.syllabus_completion_pct ?? 90), Number(b.research_papers_count ?? 0),
+      Number(b.fdp_attended_count ?? 1), b.status || 'Active', b.remarks || null
+    );
+    logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'CREATE_FACULTY', entity_type: 'faculty_records', entity_id: r.lastInsertRowid, details: { employee_code: b.employee_code, deptId } });
+    res.status(201).json({ id: Number(r.lastInsertRowid) });
+  } catch {
+    res.status(409).json({ error: 'Employee code already exists' });
+  }
+});
+
+app.put('/api/faculty/:id', requireAuth, requireRole('Administrator', 'HOD / Department Coordinator'), (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM faculty_records WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Faculty/mentor record not found' });
+  if (req.user.role === 'HOD / Department Coordinator' && Number(existing.department_id) !== Number(req.user.department_id)) {
+    return res.status(403).json({ error: 'HODs can only update mentors within their own department' });
+  }
+  const b = req.body || {};
+  db.prepare(`
+    UPDATE faculty_records
+    SET working_days = COALESCE(?, working_days),
+        days_present = COALESCE(?, days_present),
+        leaves_taken = COALESCE(?, leaves_taken),
+        pending_leave_requests = COALESCE(?, pending_leave_requests),
+        leave_type_summary = COALESCE(?, leave_type_summary),
+        assigned_mentees_count = COALESCE(?, assigned_mentees_count),
+        mentor_meetings_conducted = COALESCE(?, mentor_meetings_conducted),
+        lectures_planned = COALESCE(?, lectures_planned),
+        lectures_taken = COALESCE(?, lectures_taken),
+        syllabus_completion_pct = COALESCE(?, syllabus_completion_pct),
+        research_papers_count = COALESCE(?, research_papers_count),
+        fdp_attended_count = COALESCE(?, fdp_attended_count),
+        status = COALESCE(?, status),
+        remarks = COALESCE(?, remarks),
+        updated_at = datetime('now')
+    WHERE id = ?
+  `).run(
+    b.working_days !== undefined ? Number(b.working_days) : null,
+    b.days_present !== undefined ? Number(b.days_present) : null,
+    b.leaves_taken !== undefined ? Number(b.leaves_taken) : null,
+    b.pending_leave_requests !== undefined ? Number(b.pending_leave_requests) : null,
+    b.leave_type_summary ?? null,
+    b.assigned_mentees_count !== undefined ? Number(b.assigned_mentees_count) : null,
+    b.mentor_meetings_conducted !== undefined ? Number(b.mentor_meetings_conducted) : null,
+    b.lectures_planned !== undefined ? Number(b.lectures_planned) : null,
+    b.lectures_taken !== undefined ? Number(b.lectures_taken) : null,
+    b.syllabus_completion_pct !== undefined ? Number(b.syllabus_completion_pct) : null,
+    b.research_papers_count !== undefined ? Number(b.research_papers_count) : null,
+    b.fdp_attended_count !== undefined ? Number(b.fdp_attended_count) : null,
+    b.status ?? null,
+    b.remarks ?? null,
+    id
+  );
+  logAudit({ user_id: req.user.id, username: req.user.username, role: req.user.role, action: 'UPDATE_FACULTY', entity_type: 'faculty_records', entity_id: id });
+  res.json({ ok: true });
 });
 
 app.get('/api/evidence/:id/download', requireAuth, (req, res) => {

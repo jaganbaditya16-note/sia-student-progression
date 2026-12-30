@@ -146,7 +146,7 @@ export const AcademicProgressionView: React.FC<Props> = ({ meta }) => {
               <div>
                 <label className="text-xs font-semibold text-slate-600">Year of Study</label>
                 <select value={form.year_of_study} onChange={e => setForm({ ...form, year_of_study: e.target.value })} className="w-full mt-1 px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                  {['11th', '12th', 'FY', 'SY', 'TY', 'PG1', 'PG2'].map(y => <option key={y} value={y}>{y}</option>)}
+                  {['FY', 'SY', 'TY', 'PG1', 'PG2'].map(y => <option key={y} value={y}>{y}</option>)}
                 </select>
               </div>
               <div>

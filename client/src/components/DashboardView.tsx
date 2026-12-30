@@ -94,7 +94,7 @@ export const DashboardView: React.FC<Props> = ({ meta }) => {
             onChange={e => setFilters({ ...filters, programme_id: e.target.value })}
             className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white"
           >
-            <option value="">All Programmes (JC, UG &amp; PG)</option>
+            <option value="">All Programmes (UG &amp; PG)</option>
             {meta.programmes
               .filter(p => !filters.department_id || p.department_id === Number(filters.department_id))
               .map(p => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}
@@ -115,7 +115,7 @@ export const DashboardView: React.FC<Props> = ({ meta }) => {
             className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white"
           >
             <option value="">All Study Years</option>
-            {['11th', '12th', 'FY', 'SY', 'TY', 'PG1', 'PG2', 'Graduated'].map(y => <option key={y} value={y}>{y}</option>)}
+            {['FY', 'SY', 'TY', 'PG1', 'PG2', 'Graduated'].map(y => <option key={y} value={y}>{y}</option>)}
           </select>
 
           <button

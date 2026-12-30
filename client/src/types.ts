@@ -21,7 +21,7 @@ export interface Programme {
   id: number;
   code: string;
   name: string;
-  level: 'JC' | 'UG' | 'PG';
+  level: 'UG' | 'PG';
   duration_years: number;
   total_semesters: number;
   total_credits: number;
@@ -78,6 +78,8 @@ export interface Student {
   current_semester: number;
   status: string;
   hsc_percentage?: number | null;
+  cc_component?: string | null;
+  cc_required_activities?: number | null;
   latest_cgpa?: number | null;
   total_backlogs?: number | null;
   is_demo: number;
@@ -100,4 +102,5 @@ export type NavSection =
   | 'iqac-reports'
   | 'interventions'
   | 'import-export'
-  | 'administration';
+  | 'administration'
+  | 'department-mentors';

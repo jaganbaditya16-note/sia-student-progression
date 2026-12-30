@@ -227,36 +227,38 @@ test('8, 9, 11, 12, 13. Evidence upload, Dashboard, Reports, Import & Backup/Res
   assert.equal(restore.data.ok, true);
 });
 
-test('16. Junior College (11th-12th) & 16-Step Entire Student Progression Report', async () => {
+test('16. Degree College Programmes (10) & 16-Step Entire Student Progression Report', async () => {
   const fw = await req('GET', '/api/meta/framework');
-  const jcSci = fw.data.programmes.find(p => p.code === 'JC-SCI');
-  assert.ok(jcSci);
-  assert.equal(jcSci.level, 'JC');
+  const codes = fw.data.programmes.map(p => p.code);
+  for (const reqCode of ['BSC-IT', 'BBI', 'BCOM-AF', 'BCOM', 'MCOM', 'MSC-IT', 'BMS', 'BSC-DS', 'BSC-AI', 'BAMMC']) {
+    assert.ok(codes.includes(reqCode), `Missing programme: ${reqCode}`);
+  }
+  assert.ok(!fw.data.programmes.some(p => p.level === 'JC'), 'Junior College must not be in Degree College system');
 
-  // Create 11th student
-  const jcCreate = await req('POST', '/api/students', {
-    student_code: 'SIA26JCTEST',
-    full_name: 'Junior College Student',
+  const bbiProg = fw.data.programmes.find(p => p.code === 'BBI');
+  const fyCreate = await req('POST', '/api/students', {
+    student_code: 'SIA26BBITEST',
+    full_name: 'FY BBI Student',
     email: 'private@example.com',
     phone: '9999988888',
     gender: 'Female',
     admission_cohort: '2026-27',
-    programme_id: jcSci.id,
-    current_year: '11th',
+    programme_id: bbiProg.id,
+    current_year: 'FY',
     current_semester: 1,
     hsc_percentage: 85.0,
   });
-  assert.equal(jcCreate.status, 201);
-  const jcId = jcCreate.data.id;
+  assert.equal(fyCreate.status, 201);
+  const fyId = fyCreate.data.id;
 
   // Report with < 3 semesters must report insufficient data for trend & enforce privacy
-  const jcRep = await req('GET', `/api/students/${jcId}/progression-report?audience=parent`);
-  assert.equal(jcRep.status, 200);
-  assert.equal(jcRep.data.metadata.educational_level, 'JC');
-  assert.equal(jcRep.data.step1_academic_core.trend_classification, 'insufficient data for trend');
-  assert.equal(jcRep.data.profile_and_entry.phone, undefined);
-  assert.equal(jcRep.data.profile_and_entry.email, undefined);
-  assert.equal(jcRep.data.profile_and_entry.gender, undefined);
+  const fyRep = await req('GET', `/api/students/${fyId}/progression-report?audience=parent`);
+  assert.equal(fyRep.status, 200);
+  assert.equal(fyRep.data.metadata.educational_level, 'UG');
+  assert.equal(fyRep.data.step1_academic_core.trend_classification, 'insufficient data for trend');
+  assert.equal(fyRep.data.profile_and_entry.phone, undefined);
+  assert.equal(fyRep.data.profile_and_entry.email, undefined);
+  assert.equal(fyRep.data.profile_and_entry.gender, undefined);
 
   // Full report on seeded SIA24IT001 (has 5 semesters, subjects, attendance, skills, activities, projects)
   const sts = await req('GET', '/api/students?search=SIA24IT001');
@@ -330,25 +332,25 @@ test('18. Live CSV file records catalog, sync, download & template', async () =>
 });
 
 test('19. Strict Department Hierarchy (HOD/Mentor Isolation) & Student CV Generator', async () => {
-  const jcHodLogin = await req('POST', '/api/auth/login', { username: 'hod_jc', password: 'Sia@2026' }, null);
-  assert.equal(jcHodLogin.status, 200);
-  const jcToken = jcHodLogin.data.token;
-  const jcDeptId = jcHodLogin.data.user.department_id;
+  const bbiHodLogin = await req('POST', '/api/auth/login', { username: 'hod_bbi', password: 'Sia@2026' }, null);
+  assert.equal(bbiHodLogin.status, 200);
+  const bbiToken = bbiHodLogin.data.token;
+  const bbiDeptId = bbiHodLogin.data.user.department_id;
 
-  // HOD JC sees ONLY JC students (including 11th & 12th)
-  const jcStudents = await req('GET', '/api/students', null, jcToken);
-  assert.equal(jcStudents.status, 200);
-  assert.ok(jcStudents.data.length >= 4);
-  assert.ok(jcStudents.data.every(s => s.department_id === jcDeptId));
+  // HOD BBI sees ONLY BBI students
+  const bbiStudents = await req('GET', '/api/students', null, bbiToken);
+  assert.equal(bbiStudents.status, 200);
+  assert.ok(bbiStudents.data.length >= 2);
+  assert.ok(bbiStudents.data.every(s => s.department_id === bbiDeptId));
 
-  // HOD IT cannot access JC student profile or CV (403)
-  const jcStudentId = jcStudents.data[0].id;
-  const crossProfile = await req('GET', `/api/students/${jcStudentId}/profile`, null, hodItToken);
+  // HOD IT cannot access BBI student profile or CV (403)
+  const bbiStudentId = bbiStudents.data[0].id;
+  const crossProfile = await req('GET', `/api/students/${bbiStudentId}/profile`, null, hodItToken);
   assert.equal(crossProfile.status, 403);
-  const crossCv = await req('GET', `/api/students/${jcStudentId}/cv`, null, hodItToken);
+  const crossCv = await req('GET', `/api/students/${bbiStudentId}/cv`, null, hodItToken);
   assert.equal(crossCv.status, 403);
 
-  // HOD IT can create a Faculty/Mentor in IT, but NOT in JC (403)
+  // HOD IT can create a Faculty/Mentor in IT, but NOT in BBI (403)
   const goodMentor = await req('POST', '/api/auth/users', {
     username: 'mentor_it_test2',
     full_name: 'IT Mentor Two',
@@ -359,12 +361,12 @@ test('19. Strict Department Hierarchy (HOD/Mentor Isolation) & Student CV Genera
   assert.equal(goodMentor.status, 201);
 
   const crossMentor = await req('POST', '/api/auth/users', {
-    username: 'mentor_jc_forbid',
+    username: 'mentor_bbi_forbid',
     full_name: 'Forbidden Cross Mentor',
     email: 'forbid@siacollege.edu.in',
     password: 'Password123',
     role: 'Faculty / Mentor',
-    department_id: jcDeptId,
+    department_id: bbiDeptId,
   }, hodItToken);
   assert.equal(crossMentor.status, 403);
 
@@ -415,13 +417,15 @@ test('20. Multi-level Document Verification (Teacher->HOD->Principal & MU Coordi
   assert.equal(v2.status, 200);
   assert.equal(v2.data.verification_status, 'Pending Principal');
 
-  // Principal approves -> Approved & Published
-  const v3 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, prinToken);
+  // Principal is a read-only spectator (403); Administrator performs final approval -> Approved
+  const prinBlocked1 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, prinToken);
+  assert.equal(prinBlocked1.status, 403);
+  const v3 = await req('POST', `/api/evidence/${up1.data.id}/verify`, { action: 'approve' }, adminToken);
   assert.equal(v3.status, 200);
   assert.equal(v3.data.verification_status, 'Approved');
   assert.equal(v3.data.is_public_approved, 1);
 
-  // B) NSS Certificate: Student -> NSS PO -> Principal
+  // B) NSS Certificate: Student -> NSS PO -> Admin Final Approval
   const fd2 = new FormData();
   fd2.append('title', 'MU NSS 7-Day Camp Certificate');
   fd2.append('doc_category', 'NSS');
@@ -441,9 +445,183 @@ test('20. Multi-level Document Verification (Teacher->HOD->Principal & MU Coordi
   assert.equal(nssVer.status, 200);
   assert.equal(nssVer.data.verification_status, 'Pending Principal');
 
-  // Principal approves -> Approved
-  const nssPrin = await req('POST', `/api/evidence/${up2.data.id}/verify`, { action: 'approve' }, prinToken);
-  assert.equal(nssPrin.status, 200);
-  assert.equal(nssPrin.data.verification_status, 'Approved');
-  assert.equal(nssPrin.data.is_public_approved, 1);
+  // Administrator performs final approval -> Approved
+  const nssAdmin = await req('POST', `/api/evidence/${up2.data.id}/verify`, { action: 'approve' }, adminToken);
+  assert.equal(nssAdmin.status, 200);
+  assert.equal(nssAdmin.data.verification_status, 'Approved');
+  assert.equal(nssAdmin.data.is_public_approved, 1);
+});
+
+test('21. Student Self-Scoring Blocked & Mentor/HOD Attribution + Attendance Alerts', async () => {
+  const stLogin = await req('POST', '/api/auth/login', { username: 'student', password: 'Sia@2026' }, null);
+  const stToken = stLogin.data.token;
+  const stId = stLogin.data.user.student_id;
+
+  const mentorLogin = await req('POST', '/api/auth/login', { username: 'mentor_it', password: 'Sia@2026' }, null);
+  const mentorToken = mentorLogin.data.token;
+
+  // Student CANNOT rate their own skills (403)
+  const selfSkill = await req('POST', `/api/students/${stId}/skills`, {
+    skill_name: 'Self Rated Python',
+    proficiency_pct: 99,
+  }, stToken);
+  assert.equal(selfSkill.status, 403);
+
+  // Student CANNOT score Dimension G (Personal Development) even as Self (403)
+  const paramsG = await req('GET', '/api/meta/parameters?dimension_code=G', null, stToken);
+  const selfDimG = await req('POST', '/api/assessments/bulk', {
+    student_id: stId,
+    dimension_code: 'G',
+    academic_year: '2026-27',
+    stage: 'Periodic',
+    assessor_type: 'Self',
+    scores: [{ parameter_id: paramsG.data[0].id, score: 5 }],
+  }, stToken);
+  assert.equal(selfDimG.status, 403);
+
+  // Student CAN submit Dimension H (Student Satisfaction)
+  const paramsH = await req('GET', '/api/meta/parameters?dimension_code=H', null, stToken);
+  const selfDimH = await req('POST', '/api/assessments/bulk', {
+    student_id: stId,
+    dimension_code: 'H',
+    academic_year: '2026-27',
+    stage: 'Periodic',
+    assessor_type: 'Self',
+    scores: [{ parameter_id: paramsH.data[0].id, score: 4 }],
+  }, stToken);
+  assert.equal(selfDimH.status, 201);
+
+  // Mentor CAN rate skill & update attendance with attribution
+  const mentorSkill = await req('POST', `/api/students/${stId}/skills`, {
+    skill_name: 'Cloud Deployment',
+    skill_group: 'Tools',
+    proficiency_pct: 55,
+    remarks: 'Needs Docker practice',
+  }, mentorToken);
+  assert.equal(mentorSkill.status, 201);
+  assert.ok(mentorSkill.data.updated_by_name.includes('Sharma'));
+
+  const mentorAtt = await req('POST', `/api/students/${stId}/attendance`, {
+    academic_year: '2026-27',
+    semester: 6,
+    overall_pct: 62,
+  }, mentorToken);
+  assert.equal(mentorAtt.status, 200);
+
+  // Profile reflects evaluator attribution, skills & attendance
+  const prof = await req('GET', `/api/students/${stId}/profile`, null, stToken);
+  assert.equal(prof.status, 200);
+  const ratedSkill = prof.data.student_skills.find(s => s.skill_name === 'Cloud Deployment');
+  assert.ok(ratedSkill);
+  assert.equal(ratedSkill.proficiency_pct, 55);
+  assert.ok(ratedSkill.updated_by_name.includes('Sharma'));
+  assert.ok(prof.data.attendance_records.some(a => a.semester === 6 && a.overall_pct === 62));
+});
+
+test('22. HOD Read-Only/Delete on Dim H & student_risk / student_jc accounts', async () => {
+  const stLogin = await req('POST', '/api/auth/login', { username: 'student', password: 'Sia@2026' }, null);
+  const stToken = stLogin.data.token;
+  const stId = stLogin.data.user.student_id;
+
+  // Student submits Dimension H feedback
+  const paramsH = await req('GET', '/api/meta/parameters?dimension_code=H', null, stToken);
+  const subH = await req('POST', '/api/assessments/bulk', {
+    student_id: stId,
+    dimension_code: 'H',
+    academic_year: '2026-27',
+    stage: 'Periodic',
+    assessor_type: 'Self',
+    scores: [{ parameter_id: paramsH.data[0].id, score: 2, remarks: 'Lab computers slow' }],
+  }, stToken);
+  assert.equal(subH.status, 201);
+
+  // HOD CANNOT submit or alter Dimension H feedback (403)
+  const hodSubmitH = await req('POST', '/api/assessments/bulk', {
+    student_id: stId,
+    dimension_code: 'H',
+    academic_year: '2026-27',
+    stage: 'Periodic',
+    assessor_type: 'Faculty',
+    scores: [{ parameter_id: paramsH.data[0].id, score: 5 }],
+  }, hodItToken);
+  assert.equal(hodSubmitH.status, 403);
+
+  // HOD can view & delete Dimension H entry in own dept, but NOT from another dept
+  const hRows = await req('GET', `/api/assessments?dimension_code=H&student_id=${stId}`, null, hodItToken);
+  assert.equal(hRows.status, 200);
+  const targetH = hRows.data.find(r => r.remarks === 'Lab computers slow');
+  assert.ok(targetH);
+
+  const hodComLogin = await req('POST', '/api/auth/login', { username: 'hod_com', password: 'Sia@2026' }, null);
+  const crossDel = await req('DELETE', `/api/assessments/${targetH.id}`, null, hodComLogin.data.token);
+  assert.equal(crossDel.status, 403);
+
+  const ownDel = await req('DELETE', `/api/assessments/${targetH.id}`, null, hodItToken);
+  assert.equal(ownDel.status, 200);
+
+  // student_risk has low attendance/skills & CC shortfall seeded
+  const riskLogin = await req('POST', '/api/auth/login', { username: 'student_risk', password: 'Sia@2026' }, null);
+  assert.equal(riskLogin.status, 200);
+  const riskProf = await req('GET', `/api/students/${riskLogin.data.user.student_id}/profile`, null, riskLogin.data.token);
+  assert.ok(riskProf.data.attendance_records.some(a => a.overall_pct < 65));
+  assert.ok(riskProf.data.student_skills.some(s => s.proficiency_pct < 50));
+
+  // CC Component Scoping & At-Risk check for NSS PO
+  const nssLogin = await req('POST', '/api/auth/login', { username: 'nss_po', password: 'Sia@2026' }, null);
+  const nssToken = nssLogin.data.token;
+  const ccStatus = await req('GET', '/api/cocurricular/cc-status', null, nssToken);
+  assert.equal(ccStatus.status, 200);
+  assert.ok(ccStatus.data.every(r => r.cc_component === 'NSS'));
+  assert.ok(ccStatus.data.some(r => r.student_code === 'SIA24IT003' && r.at_risk === true));
+
+  // NSS PO cannot log CC activity for a DLLE student (403)
+  const dlleSt = await req('GET', '/api/students?search=SIA24DS001');
+  const forbidCc = await req('POST', '/api/cocurricular', {
+    student_id: dlleSt.data[0].id,
+    activity_name: 'Cross Unit Event',
+    category: 'Extension Activities',
+    activity_date: '2026-10-01',
+    academic_year: '2026-27',
+    participation_level: 2,
+  }, nssToken);
+  assert.equal(forbidCc.status, 403);
+});
+
+test('23. Principal/IQAC Spectator Mode, HOD Department Mentors & Zero JC Check', async () => {
+  const iqacLogin = await req('POST', '/api/auth/login', { username: 'iqac', password: 'Sia@2026' }, null);
+  const iqacToken = iqacLogin.data.token;
+  const prinLogin = await req('POST', '/api/auth/login', { username: 'principal', password: 'Sia@2026' }, null);
+  const prinToken = prinLogin.data.token;
+
+  // Both IQAC and Principal can VIEW analytics, faculty, and reports
+  const iqacDash = await req('GET', '/api/analytics/dashboard', null, iqacToken);
+  assert.equal(iqacDash.status, 200);
+  const prinFac = await req('GET', '/api/faculty', null, prinToken);
+  assert.equal(prinFac.status, 200);
+  assert.ok(prinFac.data.length >= 16);
+
+  // Both IQAC and Principal are BLOCKED from modifying anything (403)
+  const iqacWrite = await req('PUT', '/api/meta/weights', { weights: { A: 20, B: 15, C: 10, D: 10, E: 10, F: 15, G: 10, H: 10 } }, iqacToken);
+  assert.equal(iqacWrite.status, 403);
+  const prinWrite = await req('POST', '/api/students', { student_code: 'SIA99X', full_name: 'Blocked', admission_cohort: '2026-27', programme_id: 1 }, prinToken);
+  assert.equal(prinWrite.status, 403);
+
+  // HOD IT sees ONLY IT mentors and can update them, but CANNOT update DS/BBI mentors (403)
+  const itFac = await req('GET', '/api/faculty', null, hodItToken);
+  assert.equal(itFac.status, 200);
+  assert.ok(itFac.data.length >= 2);
+  assert.ok(itFac.data.every(f => f.department_code === 'IT'));
+
+  const updItFac = await req('PUT', `/api/faculty/${itFac.data[0].id}`, { days_present: 175, pending_leave_requests: 0 }, hodItToken);
+  assert.equal(updItFac.status, 200);
+
+  const otherFac = prinFac.data.find(f => f.department_code === 'BBI');
+  assert.ok(otherFac);
+  const crossUpd = await req('PUT', `/api/faculty/${otherFac.id}`, { days_present: 100 }, hodItToken);
+  assert.equal(crossUpd.status, 403);
+
+  // Zero JC anywhere in framework
+  const fw = await req('GET', '/api/meta/framework', null, iqacToken);
+  assert.ok(!fw.data.departments.some(d => d.code === 'JC'));
+  assert.ok(!fw.data.programmes.some(p => p.level === 'JC' || p.code.startsWith('JC-')));
 });

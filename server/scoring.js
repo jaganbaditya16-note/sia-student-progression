@@ -338,8 +338,8 @@ function computeAggregateAnalytics(filters = {}) {
     const cStudents = students.filter(s => s.admission_cohort === cohort);
     const cIds = cStudents.map(s => s.id);
     const cProg = progRecords.filter(r => cIds.includes(r.student_id));
-    const fyCount = new Set(cProg.filter(r => r.year_of_study === 'FY' || r.year_of_study === 'PG1' || r.year_of_study === '11th').map(r => r.student_id)).size;
-    const syCount = new Set(cProg.filter(r => r.year_of_study === 'SY' || r.year_of_study === 'PG2' || r.year_of_study === '12th').map(r => r.student_id)).size;
+    const fyCount = new Set(cProg.filter(r => r.year_of_study === 'FY' || r.year_of_study === 'PG1').map(r => r.student_id)).size;
+    const syCount = new Set(cProg.filter(r => r.year_of_study === 'SY' || r.year_of_study === 'PG2').map(r => r.student_id)).size;
     const tyCount = new Set(cProg.filter(r => r.year_of_study === 'TY').map(r => r.student_id)).size;
     const gradCount = cStudents.filter(s => s.status === 'Graduated').length;
     const discontCount = cStudents.filter(s => s.status === 'Discontinued').length;

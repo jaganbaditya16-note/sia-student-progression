@@ -49,7 +49,7 @@ export const IqacReportsView: React.FC<Props> = ({ meta }) => {
             tab === 'individual' ? 'bg-[#0f2744] text-white' : 'bg-white border border-slate-200 text-slate-600'
           }`}
         >
-          Entire Student Progression Report (11th to PG)
+          Entire Student Progression Report (UG to PG)
         </button>
         <button
           onClick={() => setTab('cv')}

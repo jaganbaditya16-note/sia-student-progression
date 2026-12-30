@@ -28,7 +28,7 @@ function initSchema() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
-      level TEXT NOT NULL CHECK(level IN ('JC', 'UG', 'PG')),
+      level TEXT NOT NULL CHECK(level IN ('UG', 'PG')),
       duration_years INTEGER NOT NULL DEFAULT 3,
       total_semesters INTEGER NOT NULL DEFAULT 6,
       total_credits INTEGER NOT NULL DEFAULT 120,
@@ -469,6 +469,96 @@ function initSchema() {
     if (!evCols.includes(col)) {
       db.exec(`ALTER TABLE evidence_files ADD COLUMN ${col} ${def};`);
     }
+  }
+
+  // Safe migrations for evaluator attribution (who updated skills, attendance, assessments)
+  const ensureCols = (table, cols) => {
+    const existing = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+    for (const [col, def] of cols) {
+      if (!existing.includes(col)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+      }
+    }
+  };
+  ensureCols('student_skills', [
+    ['updated_by_id', 'INTEGER'],
+    ['updated_by_name', 'TEXT'],
+    ['updated_by_role', 'TEXT'],
+    ['updated_at', 'TEXT'],
+    ['remarks', 'TEXT'],
+  ]);
+  ensureCols('attendance_records', [
+    ['updated_by_id', 'INTEGER'],
+    ['updated_by_name', 'TEXT'],
+    ['updated_by_role', 'TEXT'],
+    ['updated_at', 'TEXT'],
+  ]);
+  ensureCols('assessments', [
+    ['assessor_name', 'TEXT'],
+    ['assessor_role', 'TEXT'],
+  ]);
+  ensureCols('students', [
+    ['cc_component', 'TEXT'],
+    ['cc_required_activities', 'INTEGER DEFAULT 3'],
+  ]);
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS faculty_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER REFERENCES users(id),
+      department_id INTEGER NOT NULL REFERENCES departments(id),
+      employee_code TEXT NOT NULL UNIQUE,
+      full_name TEXT NOT NULL,
+      designation TEXT NOT NULL DEFAULT 'Assistant Professor',
+      qualification TEXT,
+      specialization TEXT,
+      working_days INTEGER NOT NULL DEFAULT 180,
+      days_present INTEGER NOT NULL DEFAULT 170,
+      leaves_taken INTEGER NOT NULL DEFAULT 4,
+      pending_leave_requests INTEGER NOT NULL DEFAULT 0,
+      leave_type_summary TEXT DEFAULT 'CL: 2, ML: 1, EL: 1',
+      assigned_mentees_count INTEGER NOT NULL DEFAULT 15,
+      mentor_meetings_conducted INTEGER NOT NULL DEFAULT 6,
+      lectures_planned INTEGER NOT NULL DEFAULT 120,
+      lectures_taken INTEGER NOT NULL DEFAULT 112,
+      syllabus_completion_pct REAL NOT NULL DEFAULT 92.0,
+      research_papers_count INTEGER NOT NULL DEFAULT 2,
+      fdp_attended_count INTEGER NOT NULL DEFAULT 2,
+      status TEXT NOT NULL DEFAULT 'Active' CHECK(status IN ('Active', 'On Leave', 'Deputation')),
+      remarks TEXT,
+      is_demo INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
+  `);
+
+  // Bulletproof purge of any legacy Junior College (JC) records — Degree College (UG & PG) only
+  try {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    const jcStudents = db.prepare(`
+      SELECT s.id FROM students s
+      LEFT JOIN programmes p ON s.programme_id = p.id
+      LEFT JOIN departments d ON s.department_id = d.id
+      WHERE p.level = 'JC' OR p.code LIKE 'JC-%' OR d.code = 'JC' OR s.current_year IN ('11th', '12th')
+    `).all().map(r => r.id);
+
+    if (jcStudents.length > 0) {
+      const ph = jcStudents.map(() => '?').join(',');
+      for (const tbl of [
+        'academic_progression', 'assessments', 'cocurricular_activities', 'research_projects',
+        'career_outcomes', 'evidence_files', 'interventions', 'subject_records',
+        'attendance_records', 'student_skills', 'student_feedback', 'questionnaire_responses',
+      ]) {
+        db.prepare(`DELETE FROM ${tbl} WHERE student_id IN (${ph})`).run(...jcStudents);
+      }
+      db.prepare(`DELETE FROM students WHERE id IN (${ph})`).run(...jcStudents);
+    }
+    db.prepare(`DELETE FROM users WHERE username IN ('hod_jc', 'mentor_jc', 'student_jc')`).run();
+    db.prepare(`DELETE FROM programmes WHERE level = 'JC' OR code LIKE 'JC-%'`).run();
+    db.prepare(`DELETE FROM departments WHERE code = 'JC'`).run();
+    db.exec('PRAGMA foreign_keys = ON;');
+  } catch (e) {
+    db.exec('PRAGMA foreign_keys = ON;');
+    console.error('JC cleanup note:', e.message);
   }
 }
 

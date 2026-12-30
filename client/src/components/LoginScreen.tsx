@@ -154,14 +154,34 @@ export const LoginScreen: React.FC<Props> = ({ onLogin }) => {
               ))}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase text-slate-400 mr-1">Student Logins:</span>
+              {[
+                { u: 'student', label: 'Aarav (High CGPA)' },
+                { u: 'student_risk', label: 'Rohan (Low Att/CGPA/CC Alerts)' },
+              ].map(s => (
+                <button
+                  key={s.u}
+                  type="button"
+                  onClick={() => { setUsername(s.u); setPassword('Sia@2026'); }}
+                  className={`text-[11px] px-2 py-0.5 rounded border cursor-pointer ${
+                    username === s.u ? 'bg-emerald-600 text-white border-emerald-600 font-semibold' : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-semibold uppercase text-slate-400 mr-1">Dept HODs:</span>
               {[
                 { u: 'hod_it', label: 'HOD IT' },
                 { u: 'hod_ds', label: 'HOD DS' },
-                { u: 'hod_com', label: 'HOD Commerce' },
+                { u: 'hod_ai', label: 'HOD AI' },
+                { u: 'hod_com', label: 'HOD COM' },
+                { u: 'hod_bbi', label: 'HOD BBI' },
+                { u: 'hod_baf', label: 'HOD BAF' },
                 { u: 'hod_bms', label: 'HOD BMS' },
-                { u: 'hod_jc', label: 'HOD Junior College' },
-                { u: 'mentor_jc', label: 'JC Mentor' },
+                { u: 'hod_bammc', label: 'HOD BAMMC' },
               ].map(d => (
                 <button
                   key={d.u}
